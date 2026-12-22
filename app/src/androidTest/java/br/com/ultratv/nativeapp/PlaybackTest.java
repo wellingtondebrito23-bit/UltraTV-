@@ -185,6 +185,31 @@ public class PlaybackTest {
             });
         }
     }
+    @Test public void multiviewConcurrentSynthetic(){
+        android.content.Context ctx=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getTargetContext();
+        android.content.Intent intent=new android.content.Intent(ctx,MultiViewActivity.class)
+            .putExtra("synthetic",true)
+            .putExtra(MultiViewActivity.URL[0],"asset:///media/qa.mp4")
+            .putExtra(MultiViewActivity.URL[1],"asset:///media/hls/master.m3u8")
+            .putExtra(MultiViewActivity.NAME[0],"Laboratório A")
+            .putExtra(MultiViewActivity.NAME[1],"Laboratório B")
+            .putExtra(MultiViewActivity.FORMAT[0],"file")
+            .putExtra(MultiViewActivity.FORMAT[1],"hls");
+        try(ActivityScenario<MultiViewActivity> scenario=ActivityScenario.launch(intent)){
+            AtomicBoolean pass=new AtomicBoolean(false);
+            long deadline=SystemClock.elapsedRealtime()+25000;
+            while(SystemClock.elapsedRealtime()<deadline&&!pass.get()){
+                scenario.onActivity(a->pass.set(a.qaBothPlaying()));SystemClock.sleep(200);
+            }
+            assertTrue("Duas transmissões não renderizaram e avançaram simultaneamente",pass.get());
+            scenario.onActivity(a->{
+                assertTrue(a.qaOneAudioAtMost());
+                android.widget.Button soundB=button(a.getWindow().getDecorView(),"Som B");
+                assertNotNull(soundB);soundB.performClick();
+                assertTrue(soundB.isSelected());assertTrue(a.qaOneAudioAtMost());
+            });
+        }
+    }
     @Test public void decodeMp4(){decodeAndAdvance(0);}
     @Test public void decodeHls(){decodeAndAdvance(1);}
     @Test public void decodeDash(){decodeAndAdvance(2);}

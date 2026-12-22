@@ -231,9 +231,33 @@ public class MainActivity extends Activity {
     private void renderLiveControls(){
         LinearLayout row=scrollingRow(catalog);
         if(!profileState.restricted())add(row,button("Guia EPG",this::guideDialog));
+        add(row,button("Multitelas",this::multiViewDialog));
         groupButton=button(liveGroup==null?"Todos os grupos":"Grupo: "+(liveGroup.isEmpty()?"Sem grupo":LibraryCore.truncate(liveGroup,28)),this::groupDialog);add(row,groupButton);
         sortButton=button(liveFavoritesFirst?"Favoritos primeiro":"Ordem A–Z",()->{liveFavoritesFirst=!liveFavoritesFirst;render();if(isTv&&sortButton!=null)sortButton.requestFocus();});add(row,sortButton);
         liveGuideInfo=text("",12,MUTED,false);catalog.addView(liveGuideInfo);refreshGuideLabels();
+    }
+    private void multiViewDialog(){
+        if(switchingProfile||busy||!profilesReadable)return;
+        ActivityManager manager=(ActivityManager)getSystemService(ACTIVITY_SERVICE);
+        if(manager!=null&&manager.isLowRamDevice()){message("Multitelas não disponível em aparelhos de memória reduzida.");return;}
+        List<LibraryCore.Entry> choices=MultiViewCore.eligible(entries);
+        if(choices.size()<2){message("Cadastre pelo menos dois canais HTTPS autorizados para usar multitelas.");return;}
+        String[] labels=new String[choices.size()];for(int i=0;i<labels.length;i++)labels[i]=choices.get(i).name+(choices.get(i).group.isEmpty()?"":" • "+choices.get(i).group);
+        new AlertDialog.Builder(this).setTitle("Selecione o canal A").setItems(labels,(d,n)->{
+            LibraryCore.Entry first=choices.get(n);List<LibraryCore.Entry> other=new ArrayList<>(choices);other.remove(first);
+            String[] remaining=new String[other.size()];for(int i=0;i<remaining.length;i++)remaining[i]=other.get(i).name;
+            new AlertDialog.Builder(this).setTitle("Selecione o canal B").setItems(remaining,(x,y)->{
+                LibraryCore.Entry second=other.get(y);
+                new AlertDialog.Builder(this).setTitle("Abrir duas transmissões").setMessage("Serão usados dois players simultâneos. O aparelho e o provedor precisam permitir duas reproduções. Apenas um áudio fica ativo.")
+                    .setNegativeButton("Cancelar",null).setPositiveButton("Abrir",(a,b)->openMultiView(first,second)).show();
+            }).setNegativeButton("Cancelar",null).show();
+        }).setNegativeButton("Cancelar",null).show();
+    }
+    private void openMultiView(LibraryCore.Entry first,LibraryCore.Entry second){
+        if(!MultiViewCore.valid(first,second,entries)||busy||switchingProfile)return;
+        stop(false);Intent intent=new Intent(this,MultiViewActivity.class);LibraryCore.Entry[] chosen={first,second};
+        for(int k=0;k<2;k++){intent.putExtra(MultiViewActivity.URL[k],chosen[k].url);intent.putExtra(MultiViewActivity.NAME[k],chosen[k].name);intent.putExtra(MultiViewActivity.FORMAT[k],chosen[k].format);}
+        startActivity(intent);
     }
     private void groupDialog(){
         TreeSet<String> groups=new TreeSet<>((a,b)->{int c=LibraryCore.normalize(a).compareTo(LibraryCore.normalize(b));return c!=0?c:a.compareTo(b);});
@@ -713,7 +737,7 @@ public class MainActivity extends Activity {
     }
     private void createPlayer(boolean allowHttp,boolean qa){
         allowHttpForCurrent=allowHttp;qaMode=qa;
-        DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setUserAgent("UltraTV-Android/0.69")
+        DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setUserAgent("UltraTV-Android/0.70")
             .setAllowCrossProtocolRedirects(false).setConnectTimeoutMs(10000).setReadTimeoutMs(15000);
         DefaultDataSource.Factory regular=new DefaultDataSource.Factory(this,http);
         ResolvingDataSource.Factory secure=new ResolvingDataSource.Factory(regular,spec->{
