@@ -60,6 +60,22 @@ public class PlaybackTest {
             });
         }
     }
+    @Test public void recentChannelHistoryIsEncryptedAndLocal() throws Exception{
+        android.content.Context ctx=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getTargetContext();
+        SecureLibrary store=new SecureLibrary(ctx);
+        java.util.List<LibraryCore.Entry> before=store.read();
+        try{
+            LibraryCore.Entry a=new LibraryCore.Entry("QA Recentes","https://example.test/recent","","TV ao vivo","auto","");a.lastPlayed=System.currentTimeMillis();a.favorite=true;
+            store.write(java.util.Collections.singletonList(a));
+            java.util.List<LibraryCore.Entry> loaded=store.read();assertEquals(a.lastPlayed,loaded.get(0).lastPlayed);assertTrue(loaded.get(0).favorite);
+            assertEquals(1,RecentCore.channels(loaded,null,System.currentTimeMillis()).size());
+            byte[] backup=BackupCodec.seal(loaded,"Frase de QA somente".toCharArray());
+            assertEquals(0,BackupCodec.open(backup,"Frase de QA somente".toCharArray()).get(0).lastPlayed);
+            try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+                scenario.onActivity(activity->{android.view.View root=activity.getWindow().getDecorView();assertTrue(containsText(root,"Canais recentes"));button(root,"TV ao vivo").performClick();assertNotNull(button(root,"Recentes"));button(root,"Recentes").performClick();assertTrue(containsText(root,"QA Recentes"));});
+            }
+        }finally{store.write(before);}
+    }
     @Test public void fullscreenReturnsToNavigation(){
         try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
             scenario.onActivity(a->{

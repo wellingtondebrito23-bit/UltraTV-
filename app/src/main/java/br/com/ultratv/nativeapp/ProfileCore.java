@@ -88,7 +88,7 @@ public final class ProfileCore {
         for(LibraryCore.Entry e:owner){
             if(!chosen.contains(e.url)||!LibraryCore.permitted(e.url,false)||!seen.add(e.url))continue;
             LibraryCore.Entry copy=new LibraryCore.Entry(e.name,e.url,e.group,e.category,e.format,e.batch,e.tvgId);
-            LibraryCore.Entry old=prior.get(e.url);if(old!=null){copy.favorite=old.favorite;copy.position=old.position;}
+            LibraryCore.Entry old=prior.get(e.url);if(old!=null){copy.favorite=old.favorite;copy.position=old.position;copy.lastPlayed=old.lastPlayed;}
             result.add(copy);
         }
         return result;

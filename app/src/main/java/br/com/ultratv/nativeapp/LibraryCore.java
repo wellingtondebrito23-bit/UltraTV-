@@ -14,6 +14,7 @@ public final class LibraryCore {
         public String tvgId;
         public boolean favorite;
         public long position;
+        public long lastPlayed; // Local encrypted viewing history; not exported or synchronized.
         public Entry(String name, String url, String group, String category, String format, String batch) {
             this(name,url,group,category,format,batch,"");
         }

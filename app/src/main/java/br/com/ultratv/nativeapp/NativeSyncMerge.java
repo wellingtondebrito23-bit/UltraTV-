@@ -6,7 +6,7 @@ import java.util.*;
 public final class NativeSyncMerge {
     private NativeSyncMerge(){}
     public static LibraryCore.Entry copy(LibraryCore.Entry e){
-        LibraryCore.Entry c=new LibraryCore.Entry(e.name,e.url,e.group,e.category,e.format,e.batch,e.tvgId);c.favorite=e.favorite;c.position=e.position;return c;
+        LibraryCore.Entry c=new LibraryCore.Entry(e.name,e.url,e.group,e.category,e.format,e.batch,e.tvgId);c.favorite=e.favorite;c.position=e.position;c.lastPlayed=e.lastPlayed;return c;
     }
     public static final class Plan {
         public final List<LibraryCore.Entry> rows;public final int added,duplicates,changed,http;
