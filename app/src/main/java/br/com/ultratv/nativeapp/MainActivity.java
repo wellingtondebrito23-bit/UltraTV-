@@ -73,6 +73,7 @@ public class MainActivity extends Activity {
     private String filter="Início",agendaMode="Todos";
     private LibraryCore.Entry current=null;
     private ExoPlayer player;
+    private PlaybackPolicy activePolicy;private int lastPlayerError=0,rebufferCount=0;private boolean wasBuffering=false;
     private PlayerView video;
     private LinearLayout radioPanel;private Button radioToggle;
     private final List<View> videoActions=new ArrayList<>();
@@ -154,6 +155,7 @@ public class MainActivity extends Activity {
         add(controls,button("Áudio",()->trackDialog(C.TRACK_TYPE_AUDIO,"Áudio")));
         addVideoAction(controls,"Legendas",()->trackDialog(C.TRACK_TYPE_TEXT,"Legendas"));
         addVideoAction(controls,"Próximo episódio",this::nextEpisode);
+        add(controls,button("Diagnóstico",this::playbackDiagnostics));
         add(controls,button("Parar",()->stop(true)));
         status=text("",13,MUTED,false);root.addView(status);
         search=new EditText(this);search.setSingleLine(true);search.setTextColor(TEXT);search.setHintTextColor(MUTED);search.setHint("Buscar na biblioteca");search.setTextSize(isTv?19:15);search.setBackground(shape(CARD,0xff334356,1));search.setPadding(px(10),px(9),px(10),px(9));root.addView(search,new LinearLayout.LayoutParams(-1,-2));
@@ -486,10 +488,32 @@ public class MainActivity extends Activity {
         if(switchingProfile||busy){message("Conclua a operação em andamento.");return;}
         if(!profilesReadable){message("Perfis indisponíveis. Os registros não foram alterados.");return;}
         if(profileState.restricted()){profileMenu();return;}
-        String[] actions={"Adicionar fonte","Importar M3U","Lista HTTPS","Continuar assistindo","Exportar backup cifrado","Restaurar backup cifrado","Guia eletrônico de programação","Perfis e controle familiar","Testes do aparelho","Importar lista extensa","Sincronizar aparelhos"};
+        String[] actions={"Adicionar fonte","Importar M3U","Lista HTTPS","Continuar assistindo","Exportar backup cifrado","Restaurar backup cifrado","Guia eletrônico de programação","Perfis e controle familiar","Testes do aparelho","Importar lista extensa","Sincronizar aparelhos","Modo de reprodução"};
         new AlertDialog.Builder(this).setTitle("Configurações").setItems(actions,(d,n)->{
-            switch(n){case 0:addDialog();break;case 1:openFile();break;case 2:remoteDialog();break;case 3:select("Continuar");break;case 4:backupDialog(true);break;case 5:backupDialog(false);break;case 6:guideDialog();break;case 7:profileMenu();break;case 8:qaDialog();break;case 9:largeDialog();break;case 10:syncDialog();break;}
+            switch(n){case 0:addDialog();break;case 1:openFile();break;case 2:remoteDialog();break;case 3:select("Continuar");break;case 4:backupDialog(true);break;case 5:backupDialog(false);break;case 6:guideDialog();break;case 7:profileMenu();break;case 8:qaDialog();break;case 9:largeDialog();break;case 10:syncDialog();break;case 11:playbackModeDialog();break;}
         }).setNegativeButton("Fechar",null).show();
+    }
+    private void playbackModeDialog(){
+        PlaybackPolicy.Mode[] modes=PlaybackPolicy.Mode.values();
+        String[] labels=new String[]{"Automático • adapta à fonte","Equilibrado • preferência até 1080p","Economia de dados • preferência até 480p"};
+        new AlertDialog.Builder(this).setTitle("Modo de reprodução")
+            .setSingleChoiceItems(labels,PlaybackTuning.mode(this).ordinal(),(dialog,which)->{
+                if(which<0||which>=modes.length)return;
+                PlaybackTuning.save(this,modes[which]);dialog.dismiss();
+                message("Modo "+modes[which].label+" salvo. Aplicado na próxima reprodução.");
+            }).setNegativeButton("Fechar",null).show();
+    }
+    private void playbackDiagnostics(){
+        if(player==null||activePolicy==null)return;
+        Format f=player.getVideoFormat();
+        String videoInfo=radio()?"Somente áudio":f==null?"Aguardando vídeo":PlaybackPolicy.videoLabel(f.width,f.height,f.bitrate);
+        String state=player.getPlaybackState()==Player.STATE_BUFFERING?"Carregando":player.getPlaybackState()==Player.STATE_ENDED?"Encerrado":player.isPlaying()?"Reproduzindo":"Pausado / aguardando";
+        String data="Estado: "+state+"\nVídeo: "+videoInfo+"\nPreferência de seleção: "+activePolicy.target()
+            +"\nBuffer disponível: "+PlaybackPolicy.bufferSeconds(player.getTotalBufferedDuration())+" s"
+            +"\nRecarregamentos de buffer: "+rebufferCount+"\nTentativas de reconexão: "+retry
+            +"\nÚltimo erro: "+(lastPlayerError==0?"Nenhum":String.valueOf(lastPlayerError))
+            +"\n\nOs limites de qualidade são preferências; fontes sem outra faixa podem excedê-los. Nenhum endereço, código ou senha é exibido.";
+        new AlertDialog.Builder(this).setTitle("Diagnóstico de reprodução").setMessage(data).setPositiveButton("Fechar",null).show();
     }
     private void syncDialog(){
         if(busy||!admin())return;
@@ -1101,7 +1125,7 @@ public class MainActivity extends Activity {
     }
     private void createPlayer(boolean allowHttp,boolean qa){
         allowHttpForCurrent=allowHttp;qaMode=qa;
-        DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setUserAgent("UltraTV-Android/0.74")
+        DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setUserAgent("UltraTV-Android/0.75")
             .setAllowCrossProtocolRedirects(false).setConnectTimeoutMs(10000).setReadTimeoutMs(15000);
         DefaultDataSource.Factory regular=new DefaultDataSource.Factory(this,http);
         ResolvingDataSource.Factory secure=new ResolvingDataSource.Factory(regular,spec->{
@@ -1110,13 +1134,15 @@ public class MainActivity extends Activity {
             if(!LibraryCore.permitted(u,allowHttpForCurrent))throw new IOException("Fonte ou segmento não autorizado");
             return spec;
         });
-        player=new ExoPlayer.Builder(this).setMediaSourceFactory(new DefaultMediaSourceFactory(secure)).build();
+        activePolicy=PlaybackTuning.policy(this,false);
+        player=new ExoPlayer.Builder(this).setLoadControl(PlaybackTuning.load(activePolicy)).setMediaSourceFactory(new DefaultMediaSourceFactory(secure)).build();
+        PlaybackTuning.apply(player,activePolicy);
         player.setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),true);
         video.setPlayer(player);
         player.addListener(new Player.Listener(){
             @Override public void onPlaybackStateChanged(int state){
                 if(player==null)return;
-                if(state==Player.STATE_BUFFERING)message("Carregando transmissão…");
+                if(state==Player.STATE_BUFFERING){if(activeStarted&&!wasBuffering)rebufferCount++;wasBuffering=true;message("Carregando transmissão…");}else wasBuffering=false;
                 if(state==Player.STATE_READY){message(player.getPlayWhenReady()?"Reproduzindo":"Pausado");if(player.getDuration()>0&&startPosition>player.getDuration()-2000)player.seekTo(0);startPosition=0;}
                 updateRadioToggle();
                 if(state==Player.STATE_ENDED&&!endedHandled){endedHandled=true;if(!qaMode&&current!=null){current.position=0;persist();}message("Reprodução concluída.");if(!qaMode&&!pipMode&&current!=null&&"Séries".equals(current.category))nextEpisode();}
@@ -1124,13 +1150,13 @@ public class MainActivity extends Activity {
             @Override public void onRenderedFirstFrame(){frameRendered=true;}
             @Override public void onIsPlayingChanged(boolean playing){if(playing){activeStarted=true;message("Reproduzindo");}updateRadioToggle();}
             @Override public void onPlayWhenReadyChanged(boolean playWhenReady,int reason){updateRadioToggle();}
-            @Override public void onPlayerError(PlaybackException error){message("Falha no player. Verifique rede, fonte ou formato.");if(foreground&&player!=null&&player.getPlayWhenReady())scheduleRetry();}
+            @Override public void onPlayerError(PlaybackException error){lastPlayerError=error.errorCode;message("Falha no player. Verifique rede, fonte ou formato.");if(foreground&&player!=null&&player.getPlayWhenReady())scheduleRetry();}
         });
     }
     private void start(LibraryCore.Entry e,long pos,boolean http,boolean qa){
         if(switchingProfile||!profilesReadable||profileState.restricted()&&(qa||!entries.contains(e)||!LibraryCore.permitted(e.url,false))){message("Fonte não autorizada neste perfil.");return;}
         if(!qa&&!LibraryCore.permitted(e.url,http)){message("Fonte inválida.");return;}
-        stop(false);generation++;current=e;startPosition=Math.max(0,pos);qaMode=qa;activeStarted=false;frameRendered=false;endedHandled=false;retry=0;lastSaved=-1;lastProgress=0;stallSince=SystemClock.elapsedRealtime();healthySince=0;
+        stop(false);generation++;current=e;startPosition=Math.max(0,pos);qaMode=qa;activeStarted=false;frameRendered=false;endedHandled=false;retry=0;lastPlayerError=0;rebufferCount=0;wasBuffering=false;lastSaved=-1;lastProgress=0;stallSince=SystemClock.elapsedRealtime();healthySince=0;
         playerBox.setVisibility(View.VISIBLE);title.setText(e.name);configurePlaybackUi();createPlayer(http,qa);
         MediaItem.Builder item=new MediaItem.Builder().setUri(Uri.parse(e.url));
         String kind="auto".equals(e.format)?LibraryCore.format(e.url):e.format;
@@ -1148,7 +1174,7 @@ public class MainActivity extends Activity {
     private void stop(boolean refresh){
         remember(true);if(fullscreen)toggleFullscreen();generation++;retryScheduled=false;waitingNetwork=false;
         if(player!=null){ExoPlayer old=player;player=null;video.setPlayer(null);old.release();}
-        current=null;qaMode=false;allowHttpForCurrent=false;activeStarted=false;frameRendered=false;configurePlaybackUi();
+        current=null;activePolicy=null;qaMode=false;allowHttpForCurrent=false;activeStarted=false;frameRendered=false;configurePlaybackUi();
         if(playerBox!=null)playerBox.setVisibility(View.GONE);
         if(refresh){render();message("Reprodução encerrada.");focusPrimary();}
     }
@@ -1190,7 +1216,7 @@ public class MainActivity extends Activity {
     private void trackDialog(int type,String heading){
         if(player==null)return;
         List<String> names=new ArrayList<>();List<TrackSelectionOverride> choices=new ArrayList<>();
-        names.add(type==C.TRACK_TYPE_TEXT?"Automático / padrão":"Automático");choices.add(null);
+        names.add(type==C.TRACK_TYPE_TEXT?"Automático / padrão":type==C.TRACK_TYPE_VIDEO?"Automático (preferência do aparelho)":"Automático");choices.add(null);
         if(type==C.TRACK_TYPE_TEXT){names.add("Desativar legendas");choices.add(null);}
         for(Tracks.Group group:player.getCurrentTracks().getGroups())if(group.getType()==type)
             for(int i=0;i<group.length;i++)if(group.isTrackSupported(i)){
@@ -1211,6 +1237,10 @@ public class MainActivity extends Activity {
         String[] path={"qa.mp4","hls/master.m3u8","dash/manifest.mpd"},format={"file","hls","dash"};
         if(n<0||n>=path.length)return;start(new LibraryCore.Entry("UltraTV QA "+format[n],"asset:///media/"+path[n],"","Filmes",format[n],""),0,false,true);
     }
+    void qaSetPlaybackMode(String mode){PlaybackTuning.save(this,PlaybackPolicy.Mode.parse(mode));}
+    int qaVideoLimit(){return player==null?-1:player.getTrackSelectionParameters().maxVideoHeight;}
+    int qaBitrateLimit(){return player==null?-1:player.getTrackSelectionParameters().maxVideoBitrate;}
+    void qaShowDiagnostics(){playbackDiagnostics();}
     void qaRepeat(){if(qaMode&&player!=null)player.setRepeatMode(Player.REPEAT_MODE_ONE);}
     long qaPosition(){return player==null?-1:player.getCurrentPosition();}
     boolean qaHasFrame(){return frameRendered&&player!=null&&player.getCurrentPosition()>250;}

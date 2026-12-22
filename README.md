@@ -1,4 +1,4 @@
-# UltraTV Android / Android TV 0.74-alpha
+# UltraTV Android / Android TV 0.75-alpha
 Aplicativo nativo independente para Android 6+ (alvo 35), Google TV e Android TV, com player AndroidX Media3. A interface usa foco direcional, navegação por toque, tela cheia e launcher de TV. Não depende de uma WebView nem de uma conta de streaming própria. Nenhuma lista comercial ou conteúdo protegido de terceiros está incluído. O servidor web 0.64 permanece separado e não é modificado.
 
 ## Compilação
@@ -8,7 +8,7 @@ bash scripts/test-core.sh
 bash scripts/generate-media.sh
 gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
 ```
-APK experimental: app/build/outputs/apk/debug/app-debug.apk (UltraTV QA 0.74, pacote separado .qa074). Pode coexistir com os APKs 0.63 a 0.68; cada compilação debug pode usar certificado diferente, portanto ainda não é atualização assinada estável. Não é uma versão de distribuição assinada para produção. A workflow GitHub Actions executa os testes puros, restaura por hash SHA-256 as mídias sintéticas da compilação 0.63 aprovada, ou as gera com FFmpeg em caso de indisponibilidade; compila e executa a instrumentação no Android 35. Na branch pública entram apenas código, recursos originais e instruções; o runner recupera somente os 20 arquivos originais de laboratório de um artefato anterior (cache verificado) ou gera novos. A instalação alternativa do FFmpeg tem tempo limite. Em aparelho/emulador conectado: `gradle :app:connectedDebugAndroidTest`.
+APK experimental: app/build/outputs/apk/debug/app-debug.apk (UltraTV QA 0.75, pacote separado .qa075). Pode coexistir com os APKs 0.63 a 0.68; cada compilação debug pode usar certificado diferente, portanto ainda não é atualização assinada estável. Não é uma versão de distribuição assinada para produção. A workflow GitHub Actions executa os testes puros, restaura por hash SHA-256 as mídias sintéticas da compilação 0.63 aprovada, ou as gera com FFmpeg em caso de indisponibilidade; compila e executa a instrumentação no Android 35. Na branch pública entram apenas código, recursos originais e instruções; o runner recupera somente os 20 arquivos originais de laboratório de um artefato anterior (cache verificado) ou gera novos. A instalação alternativa do FFmpeg tem tempo limite. Em aparelho/emulador conectado: `gradle :app:connectedDebugAndroidTest`.
 
 ## Nesta revisão
 - Sincronização manual nativa entre aparelhos (Android 8+): Configurações > Sincronizar aparelhos, informar a origem HTTPS compatível e o mesmo código aleatório de 256 bits (43 caracteres), enviar no primeiro aparelho e receber/revisar no segundo. A sessão e o código ficam apenas na memória e são limpos ao trocar de perfil/sair. Usar favoritos/progresso remotos é opcional; fontes locais nunca são apagadas. Envio só altera um cofre existente após receber/revisar sua revisão; conflitos exigem nova consulta. A exclusão remota pede confirmação. Cada perfil não restrito tem sessão separada.
@@ -49,3 +49,9 @@ A CI também configura uma imagem Android TV 34, executa comandos D-pad e os tes
 
 ## Limites
 Não há APK para Tizen (Samsung), webOS (LG) ou iOS. Não há catálogo ilimitado de canais/filmes; importe apenas fontes próprias ou autorizadas. Integração gerativa CYBERTRON, sincronização web e downloads ainda não foram portados. Android TV/Google TV exigem validação de foco, codecs e controle remoto em dispositivo real.
+
+### 0.75: modos de reprodução e diagnóstico local
+- Preferência por aparelho (sem envio em backup/sync): automático, equilibrado (1080p/6 Mbps) ou economia (480p/1,2 Mbps), aplicável na próxima reprodução. A seleção manual continua disponível. Uma fonte única pode superar a preferência.
+- Aparelhos de pouca memória: preferência até 720p (ou menor), buffer com meta reduzida; multitelas usa meta de 16 MiB por player. As metas de buffer não representam limite de RAM do processo.
+- Diagnóstico sem URL, credencial ou envio de telemetria: estado, resolução, bitrate da faixa, buffer disponível, recarregamentos, reconexões e código do último erro.
+- Testes de política e instrumentação HLS com economia ativada; desempenho e consumo real em TVs físicas ainda precisam ser medidos.

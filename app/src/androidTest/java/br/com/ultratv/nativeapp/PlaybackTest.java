@@ -309,6 +309,34 @@ public class PlaybackTest {
             });
         }
     }
+    @Test public void playbackModeAndDiagnostics(){
+        android.content.Context context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getTargetContext();
+        PlaybackPolicy.Mode previous=PlaybackTuning.mode(context);
+        try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+            scenario.onActivity(a->{a.qaSetPlaybackMode("ECONOMY");a.startQa(1);assertEquals(480,a.qaVideoLimit());assertEquals(1200000,a.qaBitrateLimit());});
+            AtomicBoolean pass=new AtomicBoolean(false);long deadline=SystemClock.elapsedRealtime()+25000;
+            while(!pass.get()&&SystemClock.elapsedRealtime()<deadline){
+                scenario.onActivity(a->pass.set(a.qaHasFrame()&&!a.qaHasError()));SystemClock.sleep(150);
+            }
+            assertTrue("Economia de dados não reproduziu HLS",pass.get());
+            scenario.onActivity(a->{
+                assertEquals(PlaybackPolicy.Mode.ECONOMY,PlaybackTuning.mode(a));
+                android.widget.Button diag=button(a.getWindow().getDecorView(),"Diagnóstico");assertNotNull(diag);assertTrue(diag.isShown());
+                diag.performClick();
+            });
+            android.app.UiAutomation automation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getUiAutomation();
+            boolean shown=false;long dialogDeadline=SystemClock.elapsedRealtime()+5000;
+            while(!shown&&SystemClock.elapsedRealtime()<dialogDeadline){
+                android.view.accessibility.AccessibilityNodeInfo node=automation.getRootInActiveWindow();
+                if(node!=null){shown=!node.findAccessibilityNodeInfosByText("Diagnóstico de reprodução").isEmpty();node.recycle();}
+                if(!shown)SystemClock.sleep(150);
+            }
+            assertTrue("O diagnóstico não apareceu",shown);
+            automation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK);
+            SystemClock.sleep(300);
+            scenario.onActivity(a->{assertEquals(480,a.qaVideoLimit());assertFalse(a.qaHasError());});
+        }finally{PlaybackTuning.save(context,previous);}
+    }
     @Test public void decodeMp4(){decodeAndAdvance(0);}
     @Test public void decodeHls(){decodeAndAdvance(1);}
     @Test public void decodeDash(){decodeAndAdvance(2);}

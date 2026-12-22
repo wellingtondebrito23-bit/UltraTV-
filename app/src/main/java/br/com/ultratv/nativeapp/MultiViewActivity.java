@@ -99,16 +99,17 @@ public final class MultiViewActivity extends Activity {
     private void start(int k){
         if(!active||videos[k]==null)return;release(k);
         try{
-            DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setUserAgent("UltraTV-Android/0.74").setAllowCrossProtocolRedirects(false).setConnectTimeoutMs(10000).setReadTimeoutMs(15000);
+            DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setUserAgent("UltraTV-Android/0.75").setAllowCrossProtocolRedirects(false).setConnectTimeoutMs(10000).setReadTimeoutMs(15000);
             DefaultDataSource.Factory base=new DefaultDataSource.Factory(this,http);
             ResolvingDataSource.Factory secure=new ResolvingDataSource.Factory(base,spec->{
                 String u=spec.uri.toString();
                 if(qa&&(u.startsWith("asset:///media/")&&!u.contains("..")))return spec;
                 if(!LibraryCore.permitted(u,false))throw new IOException("Segmento não autorizado.");return spec;
             });
-            ExoPlayer p=new ExoPlayer.Builder(this).setMediaSourceFactory(new DefaultMediaSourceFactory(secure)).build();players[k]=p;
+            PlaybackPolicy policy=PlaybackTuning.policy(this,true);
+            ExoPlayer p=new ExoPlayer.Builder(this).setLoadControl(PlaybackTuning.load(policy)).setMediaSourceFactory(new DefaultMediaSourceFactory(secure)).build();players[k]=p;
             p.setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),false);
-            p.setTrackSelectionParameters(p.getTrackSelectionParameters().buildUpon().setMaxVideoSize(1280,720).build());videos[k].setPlayer(p);
+            PlaybackTuning.apply(p,policy);videos[k].setPlayer(p);
             p.addListener(new Player.Listener(){
                 @Override public void onRenderedFirstFrame(){if(players[k]==p)frames[k]=true;}
                 @Override public void onPlaybackStateChanged(int state){
