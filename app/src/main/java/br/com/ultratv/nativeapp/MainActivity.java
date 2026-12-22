@@ -29,10 +29,17 @@ import java.util.concurrent.*;
 @UnstableApi
 public class MainActivity extends Activity {
     private static final int BG=0xff080e18, CARD=0xff172638, TEXT=0xfff1f7fb, MUTED=0xffa4b8ca, ACCENT=0xff66e0d1;
-    private static final int PICK=71,BACKUP_EXPORT=72,BACKUP_IMPORT=73,GUIDE_PICK=74,LARGE_PICK=75;
+    private static final int PICK=71,BACKUP_EXPORT=72,BACKUP_IMPORT=73,GUIDE_PICK=74,LARGE_PICK=75,ART_PICK=76;
     private char[] pendingBackupPass;
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
+    private final ExecutorService artworkWorker=new ThreadPoolExecutor(1,1,0L,TimeUnit.MILLISECONDS,new ArrayBlockingQueue<Runnable>(32),new ThreadPoolExecutor.DiscardOldestPolicy());
+    private ArtworkPending artworkPending;
+    private static final class ArtworkPending{
+        final String id,profile,synopsis;
+        ArtworkPending(String id,String profile,String synopsis){this.id=id;this.profile=profile;this.synopsis=synopsis;}
+    }
+
     private final ArrayList<LibraryCore.Entry> entries=new ArrayList<>();
     private CatalogIndex cachedCatalog;
     private String catalogGroup=null;private boolean catalogFavoritesFirst=true;
@@ -516,13 +523,16 @@ public class MainActivity extends Activity {
                 int count=0;
                 for(SeriesCore.Series series:grouped.series){if(count++>=12)break;
                     Button card=button(series.title+" • "+series.seasons.size()+" temp.",()->openSeries(series.key));card.setMaxLines(3);
-                    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(px(isTv?220:160),px(isTv?120:104));lp.setMargins(px(2),px(3),px(8),px(3));shelf.addView(card,lp);
+                    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(px(isTv?210:155),px(isTv?200:174));lp.setMargins(px(2),px(3),px(8),px(3));shelf.addView(card,lp);
+                    attachPoster(card,ArtworkCore.series(series.key));
                 }
                 rows=grouped.ungrouped.subList(0,Math.min(grouped.ungrouped.size(),Math.max(0,12-count)));
             }
             for(LibraryCore.Entry entry:rows.subList(0,Math.min(rows.size(),12))){
                 Button card=button((entry.position>0?"▶ Continuar: ":"▶ ")+entry.name,()->openEntry(entry));card.setMaxLines(3);card.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(px(isTv?220:160),px(isTv?120:104));lp.setMargins(px(2),px(3),px(8),px(3));shelf.addView(card,lp);
+                boolean illustrated="Filmes".equals(entry.category)||"Séries".equals(entry.category);
+                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(px(isTv?220:160),px(illustrated?(isTv?200:174):(isTv?120:104)));lp.setMargins(px(2),px(3),px(8),px(3));shelf.addView(card,lp);
+                if(illustrated)attachPoster(card,ArtworkCore.entry(entry));
             }
             add(catalog,button("Ver todos • "+heading.getText(),()->select(group)));
         }
@@ -546,6 +556,89 @@ public class MainActivity extends Activity {
         if(!writable||!entries.contains(e))return;
         boolean old=e.favorite;e.favorite=!old;if(!persist())e.favorite=old;render();
     }
+    private String activeArtworkId(){
+        if(selectedTitle!=null&&entries.contains(selectedTitle))return ArtworkCore.entry(selectedTitle);
+        if(selectedSeries!=null&&index().series(selectedSeries)!=null)return ArtworkCore.series(selectedSeries);
+        return null;
+    }
+    private void attachPoster(Button card,String id){
+        SecureLibrary target=store;if(target==null||!target.hasArtwork(id))return;
+        card.post(()->{
+            if(isDestroyed()||store!=target||!card.isAttachedToWindow()||artworkWorker.isShutdown())return;
+            artworkWorker.submit(()->{
+                android.graphics.Bitmap bitmap=null;
+                try{bitmap=PosterDecoder.preview(target.readArtwork(id),180);}catch(Exception ignored){}
+                android.graphics.Bitmap result=bitmap;
+                if(result==null)return;
+                runOnUiThread(()->{
+                    if(isDestroyed()||store!=target||!card.isAttachedToWindow()){result.recycle();return;}
+                    android.graphics.drawable.BitmapDrawable d=new android.graphics.drawable.BitmapDrawable(getResources(),result);
+                    int maxW=px(isTv?112:90),maxH=px(isTv?138:112);float scale=Math.min((float)maxW/result.getWidth(),(float)maxH/result.getHeight());
+                    d.setBounds(0,0,Math.max(1,(int)(result.getWidth()*scale)),Math.max(1,(int)(result.getHeight()*scale)));
+                    card.setCompoundDrawablePadding(px(6));card.setCompoundDrawables(null,d,null,null);card.setGravity(Gravity.CENTER);
+                });
+            });
+        });
+    }
+    private void renderArtwork(LinearLayout parent,String id){
+        SecureLibrary target=store;LinearLayout detail=horizontal();detail.setGravity(Gravity.TOP);detail.setPadding(0,px(10),0,px(10));detail.setVisibility(View.GONE);
+        ImageView picture=new ImageView(this);picture.setScaleType(ImageView.ScaleType.FIT_CENTER);picture.setContentDescription("Capa personalizada");picture.setVisibility(View.GONE);
+        LinearLayout.LayoutParams imageLp=new LinearLayout.LayoutParams(px(isTv?150:104),px(isTv?210:150));imageLp.rightMargin=px(12);detail.addView(picture,imageLp);
+        TextView synopsis=text("",15,TEXT,false);synopsis.setVisibility(View.GONE);detail.addView(synopsis,new LinearLayout.LayoutParams(0,-2,1));parent.addView(detail,new LinearLayout.LayoutParams(-1,-2));
+        if(!profileState.restricted())add(parent,button("Editar capa e sinopse",()->editArtwork(id)));
+        if(target==null||!target.hasArtwork(id))return;
+        detail.post(()->{
+            if(isDestroyed()||store!=target||!detail.isAttachedToWindow()||artworkWorker.isShutdown())return;
+            artworkWorker.submit(()->{
+                try{
+                    ArtworkCore.Record r=target.readArtwork(id);android.graphics.Bitmap bitmap=PosterDecoder.preview(r);
+                    runOnUiThread(()->{
+                        if(isDestroyed()||store!=target||!detail.isAttachedToWindow()||!id.equals(activeArtworkId())){if(bitmap!=null)bitmap.recycle();return;}
+                        if(bitmap!=null){picture.setImageBitmap(bitmap);picture.setVisibility(View.VISIBLE);}
+                        if(!r.synopsis.isEmpty()){synopsis.setText(r.synopsis);synopsis.setVisibility(View.VISIBLE);}
+                        detail.setVisibility(bitmap!=null||!r.synopsis.isEmpty()?View.VISIBLE:View.GONE);
+                    });
+                }catch(Exception e){runOnUiThread(()->{if(!isDestroyed()&&store==target&&detail.isAttachedToWindow()){synopsis.setText("Capa ou sinopse indisponível.");synopsis.setVisibility(View.VISIBLE);detail.setVisibility(View.VISIBLE);}});}
+            });
+        });
+    }
+    private void editArtwork(String id){
+        if(busy||!admin()||!id.equals(activeArtworkId()))return;
+        SecureLibrary target=store;busy=true;message("Abrindo apresentação local…");
+        worker.submit(()->{
+            try{
+                ArtworkCore.Record record=target.readArtwork(id);
+                runOnUiThread(()->{busy=false;if(!isDestroyed()&&foreground&&store==target&&id.equals(activeArtworkId())&&admin())showArtworkEditor(id,record);});
+            }catch(Exception e){runOnUiThread(()->{busy=false;if(!isDestroyed())message("Não foi possível abrir os metadados; nenhuma informação foi alterada.");});}
+        });
+    }
+    private void showArtworkEditor(String id,ArtworkCore.Record record){
+        LinearLayout l=dialogBody();l.addView(text("Use uma imagem própria ou licenciada. Nenhuma imagem é baixada automaticamente.",13,MUTED,false));
+        EditText synopsis=new EditText(this);synopsis.setHint("Sinopse (até 1.500 caracteres)");synopsis.setText(record.synopsis);synopsis.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        synopsis.setMinLines(3);synopsis.setMaxLines(7);synopsis.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(ArtworkCore.MAX_SYNOPSIS)});l.addView(synopsis);
+        CheckBox remove=new CheckBox(this);remove.setText("Remover a capa atual");remove.setTextColor(TEXT);remove.setVisibility(record.hasPoster()?View.VISIBLE:View.GONE);l.addView(remove);
+        new AlertDialog.Builder(this).setTitle("Editar capa e sinopse").setView(l).setNegativeButton("Cancelar",null)
+            .setPositiveButton("Salvar",(d,n)->{if(!busy&&admin()&&id.equals(activeArtworkId()))saveArtwork(id,synopsis.getText().toString(),remove.isChecked()?null:record.poster(),null);})
+            .setNeutralButton("Escolher capa",(d,n)->{
+                if(busy||!admin()||!id.equals(activeArtworkId()))return;
+                artworkPending=new ArtworkPending(id,profileState.active,synopsis.getText().toString());
+                try{Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);intent.addCategory(Intent.CATEGORY_OPENABLE);intent.setType("image/*");startActivityForResult(intent,ART_PICK);}
+                catch(ActivityNotFoundException|SecurityException e){artworkPending=null;message("Seletor de imagens indisponível neste aparelho.");}
+            }).show();
+    }
+    private void saveArtwork(String id,String synopsis,byte[] existing,Uri picked){
+        if(busy||!admin()||!id.equals(activeArtworkId()))return;
+        SecureLibrary target=store;String profile=profileState.active;busy=true;message("Protegendo capa e sinopse…");
+        worker.submit(()->{
+            try{
+                byte[] poster=existing;
+                if(picked!=null)try(InputStream in=getContentResolver().openInputStream(picked)){poster=PosterDecoder.normalize(in);}
+                ArtworkCore.Record record=new ArtworkCore.Record(synopsis,poster);
+                target.writeArtwork(id,record);
+                runOnUiThread(()->{busy=false;if(!isDestroyed()&&store==target&&profile.equals(profileState.active)){render();message("Apresentação local salva.");}});
+            }catch(Exception e){runOnUiThread(()->{busy=false;if(!isDestroyed())message("Não foi possível salvar. Confira o formato, tamanho da imagem e espaço local; os dados anteriores foram preservados.");});}
+        });
+    }
     private void renderTitle(LibraryCore.Entry e){
         add(catalog,button("‹ Voltar",this::backCatalog));
         LinearLayout hero=new LinearLayout(this);hero.setOrientation(LinearLayout.VERTICAL);
@@ -560,6 +653,7 @@ public class MainActivity extends Activity {
         add(actions,button(e.position>0?"Continuar assistindo":"Assistir",()->{if(entries.contains(e))choose(e);}));
         if(e.position>0)add(actions,button("Recomeçar",()->{if(entries.contains(e))choose(e,0);}));
         add(actions,button(e.favorite?"★ Remover da minha lista":"☆ Minha lista",()->toggleFavorite(e)));
+        renderArtwork(hero,ArtworkCore.entry(e));
         SeriesCore.Episode ep=SeriesCore.parse(e);
         if(ep!=null){
             SeriesCore.Series series=index().series(ep.key);
@@ -574,6 +668,7 @@ public class MainActivity extends Activity {
         catalog.addView(text(series.title,27,TEXT,true));if(!series.group.isEmpty())catalog.addView(text(series.group,13,MUTED,false));
         LibraryCore.Entry resume=series.resume();if(resume!=null)add(catalog,button(resume.position>0?"Continuar assistindo":"Assistir primeiro episódio",()->{if(entries.contains(resume))choose(resume);}));
         else catalog.addView(text("Selecione o episódio desejado.",14,MUTED,false));
+        renderArtwork(catalog,ArtworkCore.series(series.key));
         LinearLayout seasons=scrollingRow(catalog);
         Button all=button("Todas",()->{selectedSeason=0;visibleLimit=80;render();});all.setSelected(selectedSeason==0);add(seasons,all);
         for(int season:series.seasons){Button b=button("Temporada "+season,()->{selectedSeason=season;visibleLimit=80;render();});b.setSelected(selectedSeason==season);add(seasons,b);}
@@ -688,9 +783,20 @@ public class MainActivity extends Activity {
             if(n==0){choose(e,0);}
             else if(LibraryCore.live(e)&&n==1){programmeDialog(e);}
             else if(LibraryCore.live(e)&&n==2){channelIdDialog(e);}
-            else if(admin())new AlertDialog.Builder(this).setMessage("Remover esta fonte e seu progresso local?").setNegativeButton("Cancelar",null)
-                .setPositiveButton("Remover",(x,y)->{if(current==e)stop(true);int i=entries.indexOf(e);if(i<0)return;entries.remove(i);if(!persist())entries.add(i,e);invalidateCatalog();render();}).show();
+            else if(admin())new AlertDialog.Builder(this).setMessage("Remover esta fonte e seu progresso local? A apresentação local será removida se nenhuma outra fonte a utilizar.").setNegativeButton("Cancelar",null)
+                .setPositiveButton("Remover",(x,y)->{
+                    if(current==e)stop(true);int i=entries.indexOf(e);if(i<0)return;entries.remove(i);
+                    if(!persist())entries.add(i,e);else removeUnusedArtwork(e);
+                    invalidateCatalog();render();
+                }).show();
         }).show();
+    }
+    private void removeUnusedArtwork(LibraryCore.Entry removed){
+        if(!"Filmes".equals(removed.category)&&!"Séries".equals(removed.category))return;
+        SecureLibrary target=store;String id=ArtworkCore.entry(removed);
+        if(!target.hasArtwork(id))return;
+        for(LibraryCore.Entry entry:entries)if(("Filmes".equals(entry.category)||"Séries".equals(entry.category))&&id.equals(ArtworkCore.entry(entry)))return;
+        worker.submit(()->{try{target.writeArtwork(id,ArtworkCore.empty());}catch(Exception e){runOnUiThread(()->{if(!isDestroyed()&&store==target)message("Fonte removida; a limpeza da apresentação local não foi concluída.");});}});
     }
     private EditText field(String hint,boolean secret){
         EditText e=new EditText(this);e.setSingleLine(true);e.setHint(hint);
@@ -787,6 +893,11 @@ public class MainActivity extends Activity {
     @Override protected void onActivityResult(int req,int result,Intent data){
         super.onActivityResult(req,result,data);
         if(req==BACKUP_EXPORT||req==BACKUP_IMPORT){handleBackup(req,result,data);return;}
+        if(req==ART_PICK){
+            ArtworkPending pending=artworkPending;artworkPending=null;
+            if(pending!=null&&result==RESULT_OK&&data!=null&&data.getData()!=null&&pending.profile.equals(profileState.active)&&pending.id.equals(activeArtworkId())&&admin()&&!busy)saveArtwork(pending.id,pending.synopsis,null,data.getData());
+            return;
+        }
         if(req==PICK||req==GUIDE_PICK||req==LARGE_PICK){
             String owner=pendingPickerProfile;pendingPickerProfile=null;
             if(!profileState.active.equals(owner)){if(result==RESULT_OK)message("Importação cancelada: reabra no perfil atual.");return;}
@@ -885,7 +996,7 @@ public class MainActivity extends Activity {
     }
     private void createPlayer(boolean allowHttp,boolean qa){
         allowHttpForCurrent=allowHttp;qaMode=qa;
-        DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setUserAgent("UltraTV-Android/0.72")
+        DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setUserAgent("UltraTV-Android/0.73")
             .setAllowCrossProtocolRedirects(false).setConnectTimeoutMs(10000).setReadTimeoutMs(15000);
         DefaultDataSource.Factory regular=new DefaultDataSource.Factory(this,http);
         ResolvingDataSource.Factory secure=new ResolvingDataSource.Factory(regular,spec->{
@@ -1002,5 +1113,5 @@ public class MainActivity extends Activity {
     @Override protected void onStart(){super.onStart();foreground=true;refreshGuideLabels();}
     @Override protected void onStop(){foreground=false;if(player!=null){remember(true);player.pause();}super.onStop();}
     @Override public void onBackPressed(){if(fullscreen){toggleFullscreen();return;}if(player!=null){stop(true);return;}if(selectedTitle!=null||selectedSeries!=null){backCatalog();return;}super.onBackPressed();}
-    @Override protected void onDestroy(){clearBackupPass();handler.removeCallbacksAndMessages(null);stop(false);worker.shutdownNow();super.onDestroy();}
+    @Override protected void onDestroy(){clearBackupPass();handler.removeCallbacksAndMessages(null);stop(false);worker.shutdownNow();artworkWorker.shutdownNow();artworkPending=null;super.onDestroy();}
 }

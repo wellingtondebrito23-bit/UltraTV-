@@ -99,7 +99,7 @@ public final class MultiViewActivity extends Activity {
     private void start(int k){
         if(!active||videos[k]==null)return;release(k);
         try{
-            DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setUserAgent("UltraTV-Android/0.72").setAllowCrossProtocolRedirects(false).setConnectTimeoutMs(10000).setReadTimeoutMs(15000);
+            DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setUserAgent("UltraTV-Android/0.73").setAllowCrossProtocolRedirects(false).setConnectTimeoutMs(10000).setReadTimeoutMs(15000);
             DefaultDataSource.Factory base=new DefaultDataSource.Factory(this,http);
             ResolvingDataSource.Factory secure=new ResolvingDataSource.Factory(base,spec->{
                 String u=spec.uri.toString();

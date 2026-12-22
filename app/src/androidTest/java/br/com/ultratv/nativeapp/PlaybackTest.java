@@ -189,6 +189,45 @@ public class PlaybackTest {
             });
         }
     }
+    private boolean coverVisible(android.view.View v){
+        if(v instanceof android.widget.ImageView&&"Capa personalizada".contentEquals(v.getContentDescription()==null?"":v.getContentDescription()))return v.isShown()&&((android.widget.ImageView)v).getDrawable()!=null;
+        if(v instanceof android.view.ViewGroup){android.view.ViewGroup g=(android.view.ViewGroup)v;for(int i=0;i<g.getChildCount();i++)if(coverVisible(g.getChildAt(i)))return true;}return false;
+    }
+    @Test public void artworkEncryptedAndRendered() throws Exception {
+        android.content.Context ctx=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getTargetContext();
+        SecureLibrary store=new SecureLibrary(ctx);java.util.List<LibraryCore.Entry> before=store.read();
+        String seed=java.util.UUID.randomUUID().toString(),childId=seed.replace("-","");
+        LibraryCore.Entry movie=new LibraryCore.Entry("Filme Capa QA","https://example.test/"+seed,"QA","Filmes","file","fixture");
+        String id=ArtworkCore.entry(movie);SecureLibrary child=new SecureLibrary(ctx,childId);
+        try{
+            android.graphics.Bitmap original=android.graphics.Bitmap.createBitmap(1080,1620,android.graphics.Bitmap.Config.ARGB_8888);
+            original.eraseColor(0xff214454);java.io.ByteArrayOutputStream png=new java.io.ByteArrayOutputStream();original.compress(android.graphics.Bitmap.CompressFormat.PNG,100,png);original.recycle();
+            byte[] jpeg=PosterDecoder.normalize(new java.io.ByteArrayInputStream(png.toByteArray()));
+            ArtworkCore.Record r=new ArtworkCore.Record("Sinopse exclusivamente sintética QA",jpeg);
+            android.graphics.Bitmap preview=PosterDecoder.preview(r);assertNotNull(preview);assertTrue(preview.getWidth()<=640&&preview.getHeight()<=640);preview.recycle();
+            try{PosterDecoder.normalize(new java.io.ByteArrayInputStream(new byte[]{1,2,3}));fail("Arquivo inválido aceito");}catch(java.io.IOException expected){}
+            store.write(java.util.Collections.singletonList(movie));store.writeArtwork(id,r);
+            assertEquals(r.synopsis,store.readArtwork(id).synopsis);assertTrue(child.readArtwork(id).empty());
+            java.io.File ownerFile=new java.io.File(new java.io.File(ctx.getFilesDir(),"artwork-v1"),id+".enc");
+            byte[] encrypted;
+            try(java.io.InputStream in=new java.io.FileInputStream(ownerFile);java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){
+                byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);encrypted=out.toByteArray();
+            }
+            assertFalse(new String(encrypted,java.nio.charset.StandardCharsets.UTF_8).contains(r.synopsis));
+            java.io.File childDir=new java.io.File(ctx.getFilesDir(),"profile-"+childId+"-artwork-v1");assertTrue(childDir.mkdir());
+            try(java.io.OutputStream out=new java.io.FileOutputStream(new java.io.File(childDir,id+".enc"))){out.write(encrypted);}
+            try{child.readArtwork(id);fail("Metadados copiados entre perfis foram aceitos");}catch(java.security.GeneralSecurityException expected){}
+            try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+                scenario.onActivity(a->{android.view.View root=a.getWindow().getDecorView();button(root,"Filmes").performClick();
+                    assertNotNull(button(root,"Filme Capa QA"));button(root,"Filme Capa QA").performClick();assertNotNull(button(root,"Editar capa e sinopse"));});
+                AtomicBoolean loaded=new AtomicBoolean(false);long deadline=SystemClock.elapsedRealtime()+10000;
+                while(!loaded.get()&&SystemClock.elapsedRealtime()<deadline){scenario.onActivity(a->{android.view.View root=a.getWindow().getDecorView();loaded.set(containsText(root,r.synopsis)&&coverVisible(root));});SystemClock.sleep(100);}
+                assertTrue("Capa e sinopse não foram renderizadas",loaded.get());
+            }
+        }finally{
+            store.writeArtwork(id,ArtworkCore.empty());child.writeArtwork(id,ArtworkCore.empty());new java.io.File(ctx.getFilesDir(),"profile-"+childId+"-artwork-v1").delete();store.write(before);
+        }
+    }
     @Test public void seriesDetailsAndMovieUI() throws Exception{
         android.content.Context ctx=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getTargetContext();
         SecureLibrary store=new SecureLibrary(ctx);java.util.List<LibraryCore.Entry> before=store.read();

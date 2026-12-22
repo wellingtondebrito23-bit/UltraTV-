@@ -17,13 +17,13 @@ import javax.crypto.spec.GCMParameterSpec;
 final class SecureLibrary {
     private static final String ALIAS="ultratv-library-v1";
     private final AtomicFile file,guideFile,profilesFile;
-    private final File directory;private final String profileId;
+    private final File directory,artworkDirectory;private final String profileId;
     SecureLibrary(Context context){this(context,ProfileCore.OWNER);}
     SecureLibrary(Context context,String id){
         if(!ProfileCore.OWNER.equals(id)&&!id.matches("[a-f0-9]{32}"))throw new IllegalArgumentException("Perfil inválido.");
         directory=context.getFilesDir();profileId=id;String prefix=ProfileCore.OWNER.equals(id)?"":"profile-"+id+"-";
         file=new AtomicFile(new File(directory,prefix+"library.v1.enc"));guideFile=new AtomicFile(new File(directory,prefix+"guide.v1.enc"));
-        profilesFile=new AtomicFile(new File(directory,"profiles.v1.enc"));
+        profilesFile=new AtomicFile(new File(directory,"profiles.v1.enc"));artworkDirectory=new File(directory,prefix+"artwork-v1");
     }
     private void libraryAad(Cipher cipher){if(!ProfileCore.OWNER.equals(profileId))cipher.updateAAD(("ultratv-library-"+profileId).getBytes(StandardCharsets.UTF_8));}
     private byte[] guideAad(){return (ProfileCore.OWNER.equals(profileId)?"ultratv-guide-v1":"ultratv-guide-v1-"+profileId).getBytes(StandardCharsets.UTF_8);}
@@ -65,6 +65,36 @@ final class SecureLibrary {
         libraryAad(c);byte[] encrypted=c.doFinal(plain);FileOutputStream stream=null;
         try{stream=file.startWrite();stream.write(1);stream.write(iv);stream.write(encrypted);file.finishWrite(stream);}
         catch(Exception ex){if(stream!=null)file.failWrite(stream);throw ex;}
+    }
+    private AtomicFile artworkFile(String id){
+        if(!ArtworkCore.validKey(id))throw new IllegalArgumentException("Identificador inválido.");
+        return new AtomicFile(new File(artworkDirectory,id+".enc"));
+    }
+    private byte[] artworkAad(String id){return ("ultratv-artwork-v1-"+profileId+"-"+id).getBytes(StandardCharsets.UTF_8);}
+    boolean hasArtwork(String id){return artworkFile(id).getBaseFile().exists();}
+    synchronized ArtworkCore.Record readArtwork(String id)throws Exception{
+        AtomicFile target=artworkFile(id);if(target.getBaseFile().length()>ArtworkCore.MAX_ENCODED+29)throw new IOException("Metadados acima do limite.");
+        byte[] raw;try{raw=target.readFully();}catch(FileNotFoundException e){return ArtworkCore.empty();}
+        if(raw.length<29||raw.length>ArtworkCore.MAX_ENCODED+29||raw[0]!=1)throw new IOException("Metadados inválidos.");
+        Cipher c=Cipher.getInstance("AES/GCM/NoPadding");c.init(Cipher.DECRYPT_MODE,key(false),new GCMParameterSpec(128,Arrays.copyOfRange(raw,1,13)));
+        c.updateAAD(artworkAad(id));byte[] plain=c.doFinal(raw,13,raw.length-13);
+        try{return ArtworkCore.decode(plain);}finally{Arrays.fill(plain,(byte)0);}
+    }
+    synchronized void writeArtwork(String id,ArtworkCore.Record value)throws Exception{
+        AtomicFile target=artworkFile(id);
+        if(value.empty()){target.delete();return;}
+        if(!artworkDirectory.isDirectory()&&!artworkDirectory.mkdir())throw new IOException("Armazenamento indisponível.");
+        String[] prior=artworkDirectory.list((dir,name)->name.matches("[a-f0-9]{64}\\.enc"));
+        if(prior==null)throw new IOException("Armazenamento indisponível.");
+        if(!target.getBaseFile().exists()&&prior.length>=ArtworkCore.MAX_RECORDS)throw new IOException("Limite de capas e sinopses.");
+        byte[] plain=ArtworkCore.encode(value);
+        try{
+            Cipher c=Cipher.getInstance("AES/GCM/NoPadding");c.init(Cipher.ENCRYPT_MODE,key(true));byte[] iv=c.getIV();
+            if(iv.length!=12)throw new IOException("IV inválido.");
+            c.updateAAD(artworkAad(id));byte[] encrypted=c.doFinal(plain);FileOutputStream stream=null;
+            try{stream=target.startWrite();stream.write(1);stream.write(iv);stream.write(encrypted);target.finishWrite(stream);}
+            catch(Exception ex){if(stream!=null)target.failWrite(stream);throw ex;}
+        }finally{Arrays.fill(plain,(byte)0);}
     }
     GuideCore.Guide readGuide() throws Exception {
         byte[] raw;try{raw=guideFile.readFully();}catch(FileNotFoundException e){return GuideCore.empty();}
