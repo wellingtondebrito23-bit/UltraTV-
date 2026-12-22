@@ -89,7 +89,7 @@ jobs:
           fi
       - uses: actions/upload-artifact@v4
         with:
-          name: UltraTV-0.64-alpha-debug
+          name: UltraTV-0.64-alpha-qa-debug
           path: |
             app/build/outputs/apk/debug/app-debug.apk
             app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
@@ -117,5 +117,42 @@ jobs:
           path: |
             app/build/reports/androidTests/connected/
             app/build/outputs/androidTest-results/connected/
+          if-no-files-found: ignore
+          retention-days: 7
+  tv:
+    needs: compile
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - uses: actions/download-artifact@v4
+        with:
+          name: UltraTV-0.64-alpha-qa-debug
+          path: build/tv-fixture
+      - name: Habilitar KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Android TV 34 - controle direcional e player
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: android-tv
+          arch: x86
+          profile: tv_1080p
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          emulator-boot-timeout: 300
+          script: bash scripts/run-tv-qa.sh
+      - name: Relatório Android TV
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: UltraTV-0.64-Android-TV-report
+          path: build/tv-report/
           if-no-files-found: ignore
           retention-days: 7

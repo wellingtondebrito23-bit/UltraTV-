@@ -9,12 +9,20 @@ android {
         versionCode 64
         versionName '0.64-alpha'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+        manifestPlaceholders = [ultraLabel: 'UltraTV']
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
-    buildTypes { release { minifyEnabled false } }
+    buildTypes {
+        debug {
+            applicationIdSuffix '.qa'
+            versionNameSuffix '-qa'
+            manifestPlaceholders = [ultraLabel: 'UltraTV QA']
+        }
+        release { minifyEnabled false }
+    }
 }
 dependencies {
     implementation 'androidx.media3:media3-exoplayer:1.5.1'

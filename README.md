@@ -8,7 +8,7 @@ bash scripts/test-core.sh
 bash scripts/generate-media.sh
 gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
 ```
-APK experimental: app/build/outputs/apk/debug/app-debug.apk. Não é uma versão de distribuição assinada para produção. A workflow GitHub Actions executa os testes puros, restaura por hash SHA-256 as mídias sintéticas da compilação 0.63 aprovada, ou as gera com FFmpeg em caso de indisponibilidade; compila e executa a instrumentação no Android 35. Na branch pública entram apenas código, recursos originais e instruções; o runner recupera somente os 20 arquivos originais de laboratório de um artefato anterior (cache verificado) ou gera novos. A instalação alternativa do FFmpeg tem tempo limite. Em aparelho/emulador conectado: `gradle :app:connectedDebugAndroidTest`.
+APK experimental: app/build/outputs/apk/debug/app-debug.apk (UltraTV QA, pacote separado .qa). Pode coexistir com o APK 0.63; cada compilação debug pode usar certificado diferente, portanto ainda não é atualização assinada estável. Não é uma versão de distribuição assinada para produção. A workflow GitHub Actions executa os testes puros, restaura por hash SHA-256 as mídias sintéticas da compilação 0.63 aprovada, ou as gera com FFmpeg em caso de indisponibilidade; compila e executa a instrumentação no Android 35. Na branch pública entram apenas código, recursos originais e instruções; o runner recupera somente os 20 arquivos originais de laboratório de um artefato anterior (cache verificado) ou gera novos. A instalação alternativa do FFmpeg tem tempo limite. Em aparelho/emulador conectado: `gradle :app:connectedDebugAndroidTest`.
 
 ## Nesta revisão
 - Início com destaque de uma fonte HTTPS autorizada e prateleiras reais; continuar assistindo e favoritos; navegação fixa inferior no celular, lateral Android TV, busca dedicada e menu único de configurações. Nenhuma fonte fictícia adicionada à biblioteca.
@@ -18,6 +18,8 @@ APK experimental: app/build/outputs/apk/debug/app-debug.apk. Não é uma versão
 - Busca, categorias, favoritos, progresso VOD, avanço de episódio restrito ao mesmo lote/grupo, qualidade/áudio/legendas, tela cheia e retentativas limitadas.
 - Dados da biblioteca ficam localmente cifrados com AES-GCM e chave do Android Keystore. Sem backup automático de sistema, sem sincronização remota nesta revisão. Desinstalar ou perder a chave pode tornar os dados irrecuperáveis; exportação cifrada e integração à sincronização privada web permanecem pendentes.
 - MP4, HLS e DASH sintéticos; os testes instrumentados verificam primeiro quadro e avanço. Testes confirmados localmente: núcleo Java e decodificação FFmpeg. Compilação Android/instrumentação dependem do workflow. Não confundir com testes em aparelhos reais.
+
+A CI também configura uma imagem Android TV 34, executa comandos D-pad e os testes de reprodução. A execução precisa ser conferida no relatório; não equivale a televisão física.
 
 ## Limites
 Não há APK para Tizen (Samsung), webOS (LG) ou iOS. Não há catálogo ilimitado de canais/filmes; importe apenas fontes próprias ou autorizadas. Integração gerativa CYBERTRON, EPG, múltiplos perfis, multitelas, sincronização web e downloads ainda não foram portados. Android TV/Google TV exigem validação de foco, codecs e controle remoto em dispositivo real.
