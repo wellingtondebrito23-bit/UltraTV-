@@ -59,6 +59,18 @@ public class GuideCoreTest {
         check(LibraryCore.organizeChannels(parsed,null,true).get(0)==parsed.get(1),"Favoritos primeiro, sem alterar biblioteca");
         check(LibraryCore.organizeChannels(parsed,null,false).get(0)==parsed.get(0)&&parsed.size()==3,"Ordem alfabética sem excluir fontes");
         check(LibraryCore.organizeChannels(parsed,"Esportes",true).size()==1,"Filtro inteligente por grupo");
+        String duplicated="<tv><programme channel='a' start='20261222200000' stop='20261222210000'><title>Um</title></programme><programme channel='a' start='20261222200000' stop='20261222210000'><title>Um</title></programme></tv>";
+        GuideCore.Guide dup=load(duplicated);
+        check(dup.programmeCount==1&&dup.now(a,now).title.equals("Um"),"Programas idênticos deduplicados");
+        StringBuilder stress=new StringBuilder("<tv>");
+        java.text.SimpleDateFormat f=new java.text.SimpleDateFormat("yyyyMMddHHmmss Z",Locale.US);f.setTimeZone(TimeZone.getTimeZone("UTC"));
+        for(int j=0;j<100;j++)for(int k=0;k<100;k++){
+            String from=f.format(new Date(now+k*60000L)),to=f.format(new Date(now+(k+1)*60000L));
+            stress.append("<programme channel='qa").append(j).append("' start='").append(from).append("' stop='").append(to).append("'><title>Teste ").append(k).append("</title></programme>");
+        }
+        stress.append("</tv>");long t=System.nanoTime();GuideCore.Guide large=load(stress.toString());
+        check(large.programmeCount==10000&&large.channels()==100&&large.now(entry("QA","qa99","","TV ao vivo"),now+99500).title.equals("Teste 1"),"10 mil programas indexados e consultados");
+        System.out.println("Bancada 10k: "+((System.nanoTime()-t)/1000000)+" ms");
         System.out.println("TOTAL GUIDE "+checks+" testes aprovados.");
     }
 }

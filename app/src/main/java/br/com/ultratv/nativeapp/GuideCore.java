@@ -6,6 +6,7 @@ import java.nio.charset.*;
 import java.text.*;
 import java.util.*;
 import java.util.zip.GZIPInputStream;
+import java.util.regex.*;
 import javax.xml.parsers.SAXParserFactory;
 import org.xml.sax.*;
 import org.xml.sax.helpers.DefaultHandler;
@@ -18,10 +19,15 @@ public final class GuideCore {
         public final String title; public final long start,end;
         Programme(String title,long start,long end){this.title=title;this.start=start;this.end=end;}
     }
+    private static final Pattern TIME=Pattern.compile("(\\d{12}(?:\\d{2})?)(?:\\s+([+-]\\d{4}))?");
+    private static final ThreadLocal<SimpleDateFormat> CLOCK=new ThreadLocal<SimpleDateFormat>(){
+        @Override protected SimpleDateFormat initialValue(){SimpleDateFormat f=new SimpleDateFormat("yyyyMMddHHmmss Z",Locale.US);f.setLenient(false);return f;}
+    };
     private static final class Channel {
         final String id;
         final Set<String> names=new LinkedHashSet<>();
         final ArrayList<Programme> programmes=new ArrayList<>();
+        long[] maxEnd;
         Channel(String id){this.id=id;}
     }
     public static final class Guide {
@@ -32,7 +38,15 @@ public final class GuideCore {
         Guide(Map<String,Channel> c,long importedAt){
             channels=c;this.importedAt=importedAt;int count=0;
             for(Channel ch:c.values()){
-                Collections.sort(ch.programmes,(a,b)->{int c1=Long.compare(a.start,b.start);return c1!=0?c1:Long.compare(a.end,b.end);});
+                Collections.sort(ch.programmes,(a,b)->{int c1=Long.compare(a.start,b.start);if(c1!=0)return c1;int c2=Long.compare(a.end,b.end);return c2!=0?c2:a.title.compareTo(b.title);});
+                int kept=0;Programme previous=null;
+                for(Programme p:ch.programmes){
+                    if(previous!=null&&previous.start==p.start&&previous.end==p.end&&previous.title.equals(p.title))continue;
+                    ch.programmes.set(kept++,p);previous=p;
+                }
+                if(kept<ch.programmes.size())ch.programmes.subList(kept,ch.programmes.size()).clear();
+                ch.maxEnd=new long[kept];long maximum=0;
+                for(int k=0;k<kept;k++){maximum=Math.max(maximum,ch.programmes.get(k).end);ch.maxEnd[k]=maximum;}
                 count+=ch.programmes.size();
                 for(String name:ch.names){
                     String n=LibraryCore.normalize(name);if(n.isEmpty())continue;
@@ -47,25 +61,29 @@ public final class GuideCore {
             if(!e.tvgId.isEmpty())return channels.containsKey(e.tvgId)?e.tvgId:null;
             String id=aliases.get(LibraryCore.normalize(e.name));return id==null||id.isEmpty()?null:id;
         }
+        private static int after(Channel c,long time){
+            int lo=0,hi=c.programmes.size();while(lo<hi){int mid=(lo+hi)>>>1;if(c.programmes.get(mid).start<=time)lo=mid+1;else hi=mid;}return lo;
+        }
+        private static int firstNotEnded(Channel c,long time){
+            int lo=0,hi=c.maxEnd.length;while(lo<hi){int mid=(lo+hi)>>>1;if(c.maxEnd[mid]<=time)lo=mid+1;else hi=mid;}return lo;
+        }
         public List<Programme> schedule(LibraryCore.Entry e,long now,int limit){
             String id=match(e);if(id==null||limit<1)return Collections.emptyList();
-            ArrayList<Programme> result=new ArrayList<>();
-            for(Programme p:channels.get(id).programmes)if(p.end>now){result.add(p);if(result.size()>=Math.min(limit,100))break;}
+            ArrayList<Programme> result=new ArrayList<>();Channel c=channels.get(id);
+            for(int k=firstNotEnded(c,now);k<c.programmes.size();k++){Programme p=c.programmes.get(k);if(p.end>now){result.add(p);if(result.size()>=Math.min(limit,100))break;}}
             return result;
         }
         // Ambiguous overlapping schedules do not claim one programme is currently live.
         public Programme now(LibraryCore.Entry e,long time){
-            String id=match(e);if(id==null)return null;Programme active=null;
-            for(Programme p:channels.get(id).programmes){
-                if(p.start>time)break;
-                if(p.end>time){if(active!=null)return null;active=p;}
+            String id=match(e);if(id==null)return null;Programme active=null;Channel c=channels.get(id);
+            for(int k=after(c,time)-1;k>=0&&c.maxEnd[k]>time;k--){
+                Programme p=c.programmes.get(k);if(p.end>time){if(active!=null)return null;active=p;}
             }
             return active;
         }
         public Programme next(LibraryCore.Entry e,long time){
-            String id=match(e);if(id==null)return null;
-            for(Programme p:channels.get(id).programmes)if(p.start>time)return p;
-            return null;
+            String id=match(e);if(id==null)return null;Channel c=channels.get(id);int k=after(c,time);
+            return k<c.programmes.size()?c.programmes.get(k):null;
         }
     }
     public static Guide empty(){return new Guide(new LinkedHashMap<>(),0);}
@@ -78,14 +96,12 @@ public final class GuideCore {
     // Full second/minute precision with explicit numerical offset, UTC when no offset is supplied.
     public static long timestamp(String value){
         if(value==null)return -1;
-        String s=value.trim();
-        if(!s.matches("\\d{12}(?:\\d{2})?(?:\\s+[+-]\\d{4})?"))return -1;
-        String[] parts=s.split("\\s+");String digits=parts[0];if(digits.length()==12)digits+="00";
-        String offset=parts.length==2?parts[1]:"+0000";
+        Matcher match=TIME.matcher(value.trim());if(!match.matches())return -1;
+        String digits=match.group(1);if(digits.length()==12)digits+="00";
+        String offset=match.group(2)==null?"+0000":match.group(2);
         int hh=Integer.parseInt(offset.substring(1,3)),mm=Integer.parseInt(offset.substring(3,5));
         if(hh>14||mm>59||hh==14&&mm!=0)return -1;
-        SimpleDateFormat f=new SimpleDateFormat("yyyyMMddHHmmss Z",Locale.US);f.setLenient(false);
-        try{return f.parse(digits+" "+offset).getTime();}catch(ParseException e){return -1;}
+        try{return CLOCK.get().parse(digits+" "+offset).getTime();}catch(ParseException e){return -1;}
     }
     private static String id(String raw){return raw==null||raw.trim().isEmpty()||raw.length()>200?"":raw.trim();}
     private static String clean(String s,int max){return LibraryCore.truncate(s==null?"":s.replaceAll("\\s+"," ").trim(),max);}

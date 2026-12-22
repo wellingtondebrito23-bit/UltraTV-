@@ -51,7 +51,8 @@ public class MainActivity extends Activity {
     private LibraryCore.Entry current=null;
     private ExoPlayer player;
     private PlayerView video;
-    private LinearLayout root, catalog, playerBox, filters, primaryNav;
+    private LinearLayout outer, root, catalog, playerBox, filters, primaryNav;
+    private boolean pipMode=false;
     private View filterScroll;
     private ScrollView libraryScroll;
     private TextView title,status,total;
@@ -95,10 +96,10 @@ public class MainActivity extends Activity {
         HorizontalScrollView s=new HorizontalScrollView(this);s.setHorizontalScrollBarEnabled(false);s.setFillViewport(false);LinearLayout row=horizontal();s.addView(row);parent.addView(s,new LinearLayout.LayoutParams(-1,-2));return row;
     }
     private void buildUi(){
-        LinearLayout outer=new LinearLayout(this);outer.setOrientation(isTv?LinearLayout.HORIZONTAL:LinearLayout.VERTICAL);outer.setBackgroundColor(BG);
+        outer=new LinearLayout(this);outer.setOrientation(isTv?LinearLayout.HORIZONTAL:LinearLayout.VERTICAL);outer.setBackgroundColor(BG);
         outer.setPadding(px(10),px(8),px(10),px(8));setContentView(outer);
         outer.setOnApplyWindowInsetsListener((v,insets)->{
-            v.setPadding(px(10)+insets.getSystemWindowInsetLeft(),px(8)+insets.getSystemWindowInsetTop(),px(10)+insets.getSystemWindowInsetRight(),px(8)+insets.getSystemWindowInsetBottom());return insets;
+            if(pipMode)v.setPadding(0,0,0,0);else v.setPadding(px(10)+insets.getSystemWindowInsetLeft(),px(8)+insets.getSystemWindowInsetTop(),px(10)+insets.getSystemWindowInsetRight(),px(8)+insets.getSystemWindowInsetBottom());return insets;
         });
         primaryNav=new LinearLayout(this);primaryNav.setOrientation(isTv?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
         primaryNav.setGravity(isTv?Gravity.TOP:Gravity.CENTER_VERTICAL);primaryNav.setPadding(px(3),px(6),px(3),px(3));
@@ -114,6 +115,7 @@ public class MainActivity extends Activity {
         video.setFocusable(true);playerBox.addView(video,new LinearLayout.LayoutParams(-1,px(isTv?235:185)));
         LinearLayout controls=scrollingRow(playerBox);
         add(controls,button("Tela cheia",this::toggleFullscreen));
+        if(pipSupported())add(controls,button("Janela flutuante",this::enterPip));
         add(controls,button("Reconectar",this::manualReconnect));
         add(controls,button("Qualidade",()->trackDialog(C.TRACK_TYPE_VIDEO,"Qualidade")));
         add(controls,button("Áudio",()->trackDialog(C.TRACK_TYPE_AUDIO,"Áudio")));
@@ -139,12 +141,12 @@ public class MainActivity extends Activity {
         render();if(isTv)focusPrimary();resizePlayer();
     }
     private void resizePlayer(){
-        if(video==null||fullscreen)return;
+        if(video==null||fullscreen||pipMode)return;
         int h=getResources().getConfiguration().screenHeightDp;
         video.getLayoutParams().height=px(Math.max(120,Math.min(isTv?280:240,h/3)));video.requestLayout();
     }
     private void toggleFullscreen(){
-        if(player==null)return;
+        if(player==null||pipMode)return;
         fullscreen=!fullscreen;primaryNav.setVisibility(fullscreen?View.GONE:View.VISIBLE);
         for(int i=0;i<root.getChildCount();i++){View v=root.getChildAt(i);if(v!=playerBox)v.setVisibility(fullscreen?View.GONE:View.VISIBLE);}
         if(fullscreen){
@@ -155,6 +157,37 @@ public class MainActivity extends Activity {
             getWindow().getDecorView().setSystemUiVisibility(0);resizePlayer();render();
         }
         video.requestFocus();
+    }
+    private boolean pipSupported(){
+        return !isTv&&Build.VERSION.SDK_INT>=26&&getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE);
+    }
+    private void enterPip(){
+        if(!pipSupported()||player==null||pipMode||player.getPlaybackState()==Player.STATE_ENDED)return;
+        if(player.getVideoSize().width<=0||player.getVideoSize().height<=0){message("Aguarde o vídeo ficar disponível.");return;}
+        try{
+            android.graphics.Rect source=new android.graphics.Rect();video.getGlobalVisibleRect(source);
+            PictureInPictureParams.Builder params=new PictureInPictureParams.Builder().setAspectRatio(new android.util.Rational(16,9));
+            if(!source.isEmpty())params.setSourceRectHint(source);
+            if(!enterPictureInPictureMode(params.build()))message("O aparelho não liberou a janela flutuante.");
+        }catch(IllegalStateException|IllegalArgumentException|SecurityException ex){message("Janela flutuante indisponível neste aparelho.");}
+    }
+    @Override public void onPictureInPictureModeChanged(boolean inPip,Configuration c){
+        super.onPictureInPictureModeChanged(inPip,c);
+        if(root==null||video==null)return;pipMode=inPip;
+        if(inPip){
+            outer.setPadding(0,0,0,0);primaryNav.setVisibility(View.GONE);
+            for(int i=0;i<root.getChildCount();i++){View child=root.getChildAt(i);if(child!=playerBox)child.setVisibility(View.GONE);}
+            for(int i=0;i<playerBox.getChildCount();i++){View child=playerBox.getChildAt(i);if(child!=video)child.setVisibility(View.GONE);}
+            playerBox.setLayoutParams(new LinearLayout.LayoutParams(-1,0,1));video.setLayoutParams(new LinearLayout.LayoutParams(-1,0,1));
+            video.hideController();video.setUseController(false);
+        }else{
+            for(int i=0;i<playerBox.getChildCount();i++)playerBox.getChildAt(i).setVisibility(View.VISIBLE);
+            for(int i=0;i<root.getChildCount();i++){View child=root.getChildAt(i);if(child!=playerBox)child.setVisibility(fullscreen?View.GONE:View.VISIBLE);}
+            primaryNav.setVisibility(fullscreen?View.GONE:View.VISIBLE);
+            if(!fullscreen){playerBox.setLayoutParams(new LinearLayout.LayoutParams(-1,-2));video.setLayoutParams(new LinearLayout.LayoutParams(-1,px(185)));resizePlayer();render();}
+            outer.setPadding(px(10),px(8),px(10),px(8));outer.requestApplyInsets();video.setUseController(true);
+            if(player==null)playerBox.setVisibility(View.GONE);
+        }
     }
     @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);resizePlayer();}
     private String guideTime(long time){
@@ -238,7 +271,7 @@ public class MainActivity extends Activity {
         worker.submit(()->{
             try{GuideCore.Guide parsed=operation.call();store.writeGuide(parsed);runOnUiThread(()->{
                 busy=false;if(isDestroyed()||isFinishing())return;guide=parsed;lastGuideUrl=url;
-                if(filter.equals("TV ao vivo")&&!fullscreen)render();else refreshGuideLabels();
+                if(filter.equals("TV ao vivo")&&!fullscreen&&!pipMode)render();else refreshGuideLabels();
                 message("Guia atualizado: "+guide.programmeCount+" programas. Não foram adicionadas fontes de vídeo.");
             });}catch(Exception ex){runOnUiThread(()->{busy=false;if(!isDestroyed())message("Guia não importado: confira arquivo, horários, limite de 8 MB e conexão. O guia anterior foi preservado.");});}
         });
@@ -285,7 +318,7 @@ public class MainActivity extends Activity {
     private void render(){
         if(catalog==null)return;
         boolean home=filter.equals("Início");
-        if(!fullscreen){search.setVisibility(home?View.GONE:View.VISIBLE);filterScroll.setVisibility(home?View.GONE:View.VISIBLE);total.setVisibility(home?View.GONE:View.VISIBLE);}
+        if(!fullscreen&&!pipMode){search.setVisibility(home?View.GONE:View.VISIBLE);filterScroll.setVisibility(home?View.GONE:View.VISIBLE);total.setVisibility(home?View.GONE:View.VISIBLE);}
         for(int i=0;i<primaryNav.getChildCount();i++){View v=primaryNav.getChildAt(i);if(v instanceof Button){boolean active=filter.equals(v.getTag());bStyle((Button)v,active);v.setSelected(active);}}
         guideLabels.clear();liveGuideInfo=null;groupButton=null;sortButton=null;catalog.removeAllViews();if(home){renderHome();return;}
         List<LibraryCore.Entry> rows=LibraryCore.search(entries,filter,search.getText().toString());
@@ -476,7 +509,7 @@ public class MainActivity extends Activity {
     }
     private void createPlayer(boolean allowHttp,boolean qa){
         allowHttpForCurrent=allowHttp;qaMode=qa;
-        DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setUserAgent("UltraTV-Android/0.66")
+        DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setUserAgent("UltraTV-Android/0.67")
             .setAllowCrossProtocolRedirects(false).setConnectTimeoutMs(10000).setReadTimeoutMs(15000);
         DefaultDataSource.Factory regular=new DefaultDataSource.Factory(this,http);
         ResolvingDataSource.Factory secure=new ResolvingDataSource.Factory(regular,spec->{
@@ -493,7 +526,7 @@ public class MainActivity extends Activity {
                 if(player==null)return;
                 if(state==Player.STATE_BUFFERING)message("Carregando transmissão…");
                 if(state==Player.STATE_READY){message(player.getPlayWhenReady()?"Reproduzindo":"Pausado");if(player.getDuration()>0&&startPosition>player.getDuration()-2000)player.seekTo(0);startPosition=0;}
-                if(state==Player.STATE_ENDED&&!endedHandled){endedHandled=true;if(!qaMode&&current!=null){current.position=0;persist();}message("Reprodução concluída.");if(!qaMode)nextEpisode();}
+                if(state==Player.STATE_ENDED&&!endedHandled){endedHandled=true;if(!qaMode&&current!=null){current.position=0;persist();}message("Reprodução concluída.");if(!qaMode&&!pipMode)nextEpisode();}
             }
             @Override public void onRenderedFirstFrame(){frameRendered=true;}
             @Override public void onIsPlayingChanged(boolean playing){if(playing){activeStarted=true;message("Reproduzindo");}}
@@ -581,6 +614,8 @@ public class MainActivity extends Activity {
         String[] path={"qa.mp4","hls/master.m3u8","dash/manifest.mpd"},format={"file","hls","dash"};
         if(n<0||n>=path.length)return;start(new LibraryCore.Entry("UltraTV QA "+format[n],"asset:///media/"+path[n],"","Filmes",format[n],""),0,false,true);
     }
+    void qaRepeat(){if(qaMode&&player!=null)player.setRepeatMode(Player.REPEAT_MODE_ONE);}
+    long qaPosition(){return player==null?-1:player.getCurrentPosition();}
     boolean qaHasFrame(){return frameRendered&&player!=null&&player.getCurrentPosition()>250;}
     boolean qaHasError(){return player!=null&&player.getPlayerError()!=null;}
     @Override protected void onStart(){super.onStart();foreground=true;refreshGuideLabels();}

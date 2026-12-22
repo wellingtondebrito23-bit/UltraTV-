@@ -1,0 +1,3 @@
+<resources>
+    <bool name="mobile_pip">true</bool>
+</resources>

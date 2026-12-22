@@ -102,9 +102,46 @@ public class PlaybackTest {
                     android.view.View root=a.getWindow().getDecorView();visible.set(containsText(root,"Agora: Programa Sintético Agora")&&containsText(root,"Programa Sintético Depois"));
                 });SystemClock.sleep(150);}
                 assertTrue("Guia não apareceu na tela de TV ao vivo",visible.get());
+                // QA evidence only: the test library and guide contain entirely synthetic entries.
+                try{
+                    android.graphics.Bitmap screenshot=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getUiAutomation().takeScreenshot();
+                    if(screenshot!=null){
+                        try{
+                            java.io.File directory=ctx.getExternalFilesDir(null);
+                            if(directory!=null)try(java.io.FileOutputStream out=new java.io.FileOutputStream(new java.io.File(directory,"epg-qa.png"))){screenshot.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out);}
+                        }finally{screenshot.recycle();}
+                    }
+                }catch(Exception ex){System.out.println("Captura QA indisponível.");}
+
                 scenario.onActivity(a->{android.view.View root=a.getWindow().getDecorView();button(root,"Favoritos primeiro").performClick();assertNotNull(button(root,"Ordem A–Z"));});
             }
         }finally{store.write(before);store.writeGuide(previous);}
+    }
+    @Test public void mobilePipPlaysAndTvDoesNotExposeIt(){
+        try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+            AtomicBoolean available=new AtomicBoolean(false);
+            scenario.onActivity(a->{
+                boolean tv=(a.getResources().getConfiguration().uiMode&android.content.res.Configuration.UI_MODE_TYPE_MASK)==android.content.res.Configuration.UI_MODE_TYPE_TELEVISION;
+                boolean supported=!tv&&android.os.Build.VERSION.SDK_INT>=26&&a.getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE);
+                assertEquals(supported,button(a.getWindow().getDecorView(),"Janela flutuante")!=null);available.set(supported);
+                if(tv){assertFalse(supported);System.out.println("PIP_DISABLED_ON_TV");}
+                else{assertTrue("Imagem Android sem PiP disponível",supported);a.startQa(0);a.qaRepeat();}
+            });
+            if(!available.get())return;
+            AtomicBoolean ready=new AtomicBoolean(false);long deadline=SystemClock.elapsedRealtime()+20000;
+            while(!ready.get()&&SystemClock.elapsedRealtime()<deadline){scenario.onActivity(a->ready.set(a.qaHasFrame()));SystemClock.sleep(80);}
+            assertTrue("Vídeo não iniciou",ready.get());
+            scenario.onActivity(a->button(a.getWindow().getDecorView(),"Janela flutuante").performClick());
+            AtomicBoolean entered=new AtomicBoolean(false);java.util.concurrent.atomic.AtomicLong position=new java.util.concurrent.atomic.AtomicLong(-1);
+            deadline=SystemClock.elapsedRealtime()+8000;
+            while(!entered.get()&&SystemClock.elapsedRealtime()<deadline){
+                scenario.onActivity(a->{if(a.isInPictureInPictureMode()){entered.set(true);position.set(a.qaPosition());}});SystemClock.sleep(100);
+            }
+            assertTrue("Sistema não entrou em PiP",entered.get());
+            SystemClock.sleep(500);
+            scenario.onActivity(a->{assertTrue(a.isInPictureInPictureMode());assertTrue("Reprodução parou em PiP",a.qaPosition()!=position.get()&&a.qaPosition()>=0);assertFalse(button(a.getWindow().getDecorView(),"Início").isShown());});
+            System.out.println("PIP_ENTRY_AND_PLAYBACK_PASS");
+        }
     }
     @Test public void decodeMp4(){decodeAndAdvance(0);}
     @Test public void decodeHls(){decodeAndAdvance(1);}
