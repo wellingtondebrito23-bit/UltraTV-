@@ -1,4 +1,4 @@
-# UltraTV Android / Android TV 0.75-alpha
+# UltraTV Android / Android TV 0.78-alpha
 Aplicativo nativo independente para Android 6+ (alvo 35), Google TV e Android TV, com player AndroidX Media3. A interface usa foco direcional, navegação por toque, tela cheia e launcher de TV. Não depende de uma WebView nem de uma conta de streaming própria. Nenhuma lista comercial ou conteúdo protegido de terceiros está incluído. O servidor web 0.64 permanece separado e não é modificado.
 
 ## Compilação
@@ -8,9 +8,14 @@ bash scripts/test-core.sh
 bash scripts/generate-media.sh
 gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
 ```
-APK experimental: app/build/outputs/apk/debug/app-debug.apk (UltraTV QA 0.75, pacote separado .qa075). Pode coexistir com os APKs 0.63 a 0.68; cada compilação debug pode usar certificado diferente, portanto ainda não é atualização assinada estável. Não é uma versão de distribuição assinada para produção. A workflow GitHub Actions executa os testes puros, restaura por hash SHA-256 as mídias sintéticas da compilação 0.63 aprovada, ou as gera com FFmpeg em caso de indisponibilidade; compila e executa a instrumentação no Android 35. Na branch pública entram apenas código, recursos originais e instruções; o runner recupera somente os 20 arquivos originais de laboratório de um artefato anterior (cache verificado) ou gera novos. A instalação alternativa do FFmpeg tem tempo limite. Em aparelho/emulador conectado: `gradle :app:connectedDebugAndroidTest`.
+APK experimental: app/build/outputs/apk/debug/app-debug.apk (UltraTV QA 0.78, pacote separado .qa078). Pode coexistir com os APKs 0.63 a 0.68; cada compilação debug pode usar certificado diferente, portanto ainda não é atualização assinada estável. Não é uma versão de distribuição assinada para produção. A workflow GitHub Actions executa os testes puros, restaura por hash SHA-256 as mídias sintéticas da compilação 0.63 aprovada, ou as gera com FFmpeg em caso de indisponibilidade; compila e executa a instrumentação no Android 35. Na branch pública entram apenas código, recursos originais e instruções; o runner recupera somente os 20 arquivos originais de laboratório de um artefato anterior (cache verificado) ou gera novos. A instalação alternativa do FFmpeg tem tempo limite. Em aparelho/emulador conectado: `gradle :app:connectedDebugAndroidTest`.
 
-## Nesta revisão
+## Design Cinema 0.78
+- Identidade azul-gelo e menu superior horizontal; TV ao vivo tem duas colunas na Android TV (player à esquerda e catálogo/pesquisa à direita); no celular os blocos ficam empilhados.
+- Canais ativos são destacados e têm guia associado. Retomadas disponíveis formam uma prateleira na TV. Ultra Vision, Audio, Network e Adaptive acessam os controles reais do motor.
+- Novo teste de instrumentação de layout; teste ADB de foco atualizado para esquerda/direita. Compilação da versão 0.78 e homologação visual em emuladores pendentes até a execução da CI. Sem alteração da versão 0.75.
+
+## Funcionalidades preservadas
 - Sincronização manual nativa entre aparelhos (Android 8+): Configurações > Sincronizar aparelhos, informar a origem HTTPS compatível e o mesmo código aleatório de 256 bits (43 caracteres), enviar no primeiro aparelho e receber/revisar no segundo. A sessão e o código ficam apenas na memória e são limpos ao trocar de perfil/sair. Usar favoritos/progresso remotos é opcional; fontes locais nunca são apagadas. Envio só altera um cofre existente após receber/revisar sua revisão; conflitos exigem nova consulta. A exclusão remota pede confirmação. Cada perfil não restrito tem sessão separada.
 - O cofre contém somente fontes, favoritos, progresso e identificadores de agrupamento, cifrados AES-GCM antes da transmissão, até 1 MB. Sem capas, sinopses, guia EPG ou PIN. Nenhum segredo técnico da hospedagem no APK. HTTPS validado pelo sistema, sem redirecionamentos. O servidor privado de homologação 0.64 permanece intacto e não pode ser acessado pelo APK enquanto exigir autenticação de plataforma. O serviço independente em `sync-relay/` é uma bancada/auto-hospedagem e ainda precisa de origem pública autorizada e persistência.
 - Teste TLS local real em `scripts/test-sync-https.sh` com certificado de laboratório, duas sessões, autenticação, conflito de revisão, armazenamento cifrado e remoção de cofre sintético. O certificado e a chave são criados temporariamente no teste e não entram no código nem no APK. O teste de emulador cobre a cifragem/mesclagem no runtime Android, não uma conexão pública real.

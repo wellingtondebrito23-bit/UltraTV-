@@ -41,6 +41,25 @@ public class PlaybackTest {
             });
         }
     }
+    @Test public void cinemaLayoutKeepsHorizontalNavigationAndTools(){
+        try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+            scenario.onActivity(a->{
+                android.view.View root=a.getWindow().getDecorView();
+                android.widget.Button home=button(root,"Início"),live=button(root,"TV ao vivo");
+                assertNotNull(home);assertNotNull(live);
+                assertEquals(android.widget.LinearLayout.HORIZONTAL,((android.widget.LinearLayout)home.getParent()).getOrientation());
+                live.performClick();assertTrue(live.isSelected());
+                assertTrue(containsText(root,"Escolha um canal"));
+                a.startQa(0);
+                assertTrue(button(root,"Ultra Vision").isShown());assertTrue(button(root,"Ultra Audio").isShown());
+                assertTrue(button(root,"Ultra Network").isShown());assertTrue(button(root,"Ultra Adaptive").isShown());
+                button(root,"Tela cheia").performClick();assertFalse(home.isShown());
+                a.onBackPressed();assertTrue(home.isShown());assertTrue(live.isSelected());
+                button(root,"Parar").performClick();assertFalse(button(root,"Tela cheia").isShown());
+                home.performClick();assertTrue(home.isSelected());
+            });
+        }
+    }
     @Test public void fullscreenReturnsToNavigation(){
         try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
             scenario.onActivity(a->{

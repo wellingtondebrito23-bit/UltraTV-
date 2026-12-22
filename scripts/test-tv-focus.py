@@ -4,7 +4,7 @@ import subprocess
 import time
 import xml.etree.ElementTree as ET
 
-PACKAGE = "br.com.ultratv.nativeapp.qa075"
+PACKAGE = "br.com.ultratv.nativeapp.qa078"
 PRIMARY = ("Início", "TV ao vivo", "Filmes", "Séries", "Minha lista")
 
 def adb(*args):
@@ -41,11 +41,11 @@ if __name__=="__main__":
     adb("shell","am","start","-W","-n",PACKAGE+"/br.com.ultratv.nativeapp.MainActivity")
     expect("Início","Início")
     for target in ("TV ao vivo","Filmes","Séries","Minha lista"):
-        adb("shell","input","keyevent","KEYCODE_DPAD_DOWN")
+        adb("shell","input","keyevent","KEYCODE_DPAD_RIGHT")
         expect(target)
     adb("shell","input","keyevent","KEYCODE_DPAD_CENTER")
     expect("Minha lista","Minha lista")
-    adb("shell","input","keyevent","KEYCODE_DPAD_UP")
+    adb("shell","input","keyevent","KEYCODE_DPAD_LEFT")
     expect("Séries","Minha lista")
     adb("shell","input","keyevent","KEYCODE_DPAD_CENTER")
     expect("Séries","Séries")
