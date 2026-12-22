@@ -68,6 +68,44 @@ public class PlaybackTest {
         try{BackupCodec.open(result,pass);fail("Backup adulterado aceito");}catch(java.security.GeneralSecurityException expected){}
         finally{java.util.Arrays.fill(pass,'\0');}
     }
+    private boolean containsText(android.view.View v,String expected){
+        if(v instanceof android.widget.TextView&&((android.widget.TextView)v).getText().toString().contains(expected))return true;
+        if(v instanceof android.view.ViewGroup){android.view.ViewGroup group=(android.view.ViewGroup)v;for(int i=0;i<group.getChildCount();i++)if(containsText(group.getChildAt(i),expected))return true;}
+        return false;
+    }
+    @Test public void epgDisplayAndEncryptedCache() throws Exception {
+        android.content.Context ctx=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getTargetContext();
+        SecureLibrary store=new SecureLibrary(ctx);
+        java.util.List<LibraryCore.Entry> before=store.read();GuideCore.Guide previous=store.readGuide();
+        long now=System.currentTimeMillis();
+        java.text.SimpleDateFormat clock=new java.text.SimpleDateFormat("yyyyMMddHHmmss Z",java.util.Locale.US);clock.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+        String start=clock.format(new java.util.Date(now-3600000)),stop=clock.format(new java.util.Date(now+3600000)),end=clock.format(new java.util.Date(now+7200000));
+        String xml="<tv><channel id='qa-id'><display-name>Canal QA</display-name></channel>"
+            +"<programme channel='qa-id' start='"+start+"' stop='"+stop+"'><title>Programa Sintético Agora</title></programme>"
+            +"<programme channel='qa-id' start='"+stop+"' stop='"+end+"'><title>Programa Sintético Depois</title></programme></tv>";
+        GuideCore.Guide guide=GuideCore.parse(new java.io.ByteArrayInputStream(xml.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        LibraryCore.Entry entry=new LibraryCore.Entry("Canal QA","https://example.test/fixture","Teste","TV ao vivo","auto","qa","qa-id");
+        try{
+            store.write(java.util.Collections.singletonList(entry));store.writeGuide(guide);
+            assertEquals("qa-id",store.read().get(0).tvgId);
+            assertEquals("Programa Sintético Agora",store.readGuide().now(entry,now).title);
+            try(java.io.FileInputStream input=new java.io.FileInputStream(new java.io.File(ctx.getFilesDir(),"guide.v1.enc"))){
+                byte[] bytes=new byte[4096];int n=input.read(bytes);assertTrue(n>29);
+                assertFalse(new String(bytes,0,n,java.nio.charset.StandardCharsets.UTF_8).contains("Programa Sintético"));
+            }
+            try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+                scenario.onActivity(a->{android.view.View root=a.getWindow().getDecorView();assertNotNull(button(root,"TV ao vivo"));button(root,"TV ao vivo").performClick();
+                    assertNotNull(button(root,"Guia EPG"));assertNotNull(button(root,"Todos os grupos"));assertNotNull(button(root,"Favoritos primeiro"));
+                });
+                AtomicBoolean visible=new AtomicBoolean(false);long deadline=SystemClock.elapsedRealtime()+8000;
+                while(!visible.get()&&SystemClock.elapsedRealtime()<deadline){scenario.onActivity(a->{
+                    android.view.View root=a.getWindow().getDecorView();visible.set(containsText(root,"Agora: Programa Sintético Agora")&&containsText(root,"Programa Sintético Depois"));
+                });SystemClock.sleep(150);}
+                assertTrue("Guia não apareceu na tela de TV ao vivo",visible.get());
+                scenario.onActivity(a->{android.view.View root=a.getWindow().getDecorView();button(root,"Favoritos primeiro").performClick();assertNotNull(button(root,"Ordem A–Z"));});
+            }
+        }finally{store.write(before);store.writeGuide(previous);}
+    }
     @Test public void decodeMp4(){decodeAndAdvance(0);}
     @Test public void decodeHls(){decodeAndAdvance(1);}
     @Test public void decodeDash(){decodeAndAdvance(2);}

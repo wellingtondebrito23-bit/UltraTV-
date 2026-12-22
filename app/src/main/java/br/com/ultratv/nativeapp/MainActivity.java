@@ -29,12 +29,19 @@ import java.util.concurrent.*;
 @UnstableApi
 public class MainActivity extends Activity {
     private static final int BG=0xff080e18, CARD=0xff172638, TEXT=0xfff1f7fb, MUTED=0xffa4b8ca, ACCENT=0xff66e0d1;
-    private static final int PICK=71,BACKUP_EXPORT=72,BACKUP_IMPORT=73;
+    private static final int PICK=71,BACKUP_EXPORT=72,BACKUP_IMPORT=73,GUIDE_PICK=74;
     private char[] pendingBackupPass;
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final ArrayList<LibraryCore.Entry> entries=new ArrayList<>();
     private SecureLibrary store;
+    private GuideCore.Guide guide=GuideCore.empty();
+    private final Map<TextView,LibraryCore.Entry> guideLabels=new LinkedHashMap<>();
+    private TextView liveGuideInfo;
+    private Button groupButton,sortButton;
+    private String liveGroup=null, lastGuideUrl=null;
+    private boolean liveFavoritesFirst=true;
+    private long lastGuideTick=0;
     private boolean writable=true, busy=false, isTv=false, activeStarted=false, frameRendered=false, endedHandled=false;
     private volatile boolean allowHttpForCurrent=false, qaMode=false;
     private int retry=0, generation=0, visibleLimit=80;
@@ -60,6 +67,12 @@ public class MainActivity extends Activity {
         try{entries.addAll(store.read());}catch(Exception ex){writable=false;}
         buildUi();
         if(!writable)message("Biblioteca cifrada indisponível. Alterações bloqueadas para preservar seus dados.");
+        worker.submit(()->{
+            try{GuideCore.Guide cached=store.readGuide();runOnUiThread(()->{
+                if(isFinishing()||isDestroyed())return;
+                guide=cached;if(filter.equals("TV ao vivo")&&!fullscreen)refreshGuideLabels();
+            });}catch(Exception ex){runOnUiThread(()->{if(!isDestroyed())message("Não foi possível abrir o guia local. Importe outro arquivo; sua biblioteca foi preservada.");});}
+        });
         handler.postDelayed(heartbeat,2000);
     }
 
@@ -144,10 +157,96 @@ public class MainActivity extends Activity {
         video.requestFocus();
     }
     @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);resizePlayer();}
+    private String guideTime(long time){
+        return new java.text.SimpleDateFormat("dd/MM HH:mm",new Locale("pt","BR")).format(new Date(time));
+    }
+    private String guideSummary(LibraryCore.Entry e,long now){
+        if(guide.programmeCount==0)return "Guia não importado";
+        if(guide.match(e)==null)return "Canal sem associação no guia";
+        GuideCore.Programme active=guide.now(e,now),next=guide.next(e,now);
+        String a=active==null?"Sem programação atual":"Agora: "+active.title+" • até "+guideTime(active.end);
+        return next==null?a:a+"\nA seguir: "+guideTime(next.start)+" • "+next.title;
+    }
+    private void refreshGuideLabels(){
+        long time=System.currentTimeMillis();
+        for(Map.Entry<TextView,LibraryCore.Entry> e:guideLabels.entrySet())e.getKey().setText(guideSummary(e.getValue(),time));
+        if(liveGuideInfo!=null)liveGuideInfo.setText(guide.programmeCount>0?"Guia importado em "+guideTime(guide.importedAt)+" • horários do aparelho":"Importe um guia XMLTV para visualizar os horários.");
+    }
+    private void renderLiveControls(){
+        LinearLayout row=scrollingRow(catalog);
+        add(row,button("Guia EPG",this::guideDialog));
+        groupButton=button(liveGroup==null?"Todos os grupos":"Grupo: "+(liveGroup.isEmpty()?"Sem grupo":LibraryCore.truncate(liveGroup,28)),this::groupDialog);add(row,groupButton);
+        sortButton=button(liveFavoritesFirst?"Favoritos primeiro":"Ordem A–Z",()->{liveFavoritesFirst=!liveFavoritesFirst;render();if(isTv&&sortButton!=null)sortButton.requestFocus();});add(row,sortButton);
+        liveGuideInfo=text("",12,MUTED,false);catalog.addView(liveGuideInfo);refreshGuideLabels();
+    }
+    private void groupDialog(){
+        TreeSet<String> groups=new TreeSet<>((a,b)->{int c=LibraryCore.normalize(a).compareTo(LibraryCore.normalize(b));return c!=0?c:a.compareTo(b);});
+        for(LibraryCore.Entry e:entries)if(LibraryCore.live(e))groups.add(e.group);
+        List<String> values=new ArrayList<>(groups);List<String> labels=new ArrayList<>();labels.add("Todos os grupos");
+        for(String g:values)labels.add(g.isEmpty()?"Sem grupo":g);
+        new AlertDialog.Builder(this).setTitle("Grupos de canais").setItems(labels.toArray(new String[0]),(d,n)->{
+            liveGroup=n==0?null:values.get(n-1);visibleLimit=80;render();libraryScroll.scrollTo(0,0);if(isTv&&groupButton!=null)groupButton.requestFocus();
+        }).setNegativeButton("Fechar",null).show();
+    }
+    private void programmeDialog(LibraryCore.Entry e){
+        long now=System.currentTimeMillis();List<GuideCore.Programme> upcoming=guide.schedule(e,now,24);
+        StringBuilder note=new StringBuilder();
+        if(upcoming.isEmpty())note.append(guide.match(e)==null?"Nenhum canal correspondente no guia. Importe o XMLTV ou vincule o identificador correto.":"O guia não contém horários futuros deste canal. Importe uma versão atualizada.");
+        else for(GuideCore.Programme p:upcoming){if(note.length()>0)note.append("\n\n");note.append(guideTime(p.start)).append(" – ").append(guideTime(p.end)).append("\n").append(p.title);}
+        new AlertDialog.Builder(this).setTitle("Programação • "+e.name).setMessage(note.toString()).setPositiveButton("Assistir",(d,n)->choose(e)).setNeutralButton("Importar guia",(d,n)->guideDialog()).setNegativeButton("Fechar",null).show();
+    }
+    private void channelIdDialog(LibraryCore.Entry e){
+        if(!admin())return;LinearLayout body=dialogBody();EditText id=field("ID XMLTV (tvg-id)",false);id.setText(e.tvgId);body.addView(id);
+        body.addView(text("Use o identificador exato fornecido pelo seu guia. Deixe vazio para buscar pelo nome quando ele for único.",13,MUTED,false));
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Vincular canal ao guia").setView(body).setPositiveButton("Salvar",null).setNegativeButton("Cancelar",null).create();
+        dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            String value=id.getText().toString().trim();if(value.length()>200){id.setError("Máximo de 200 caracteres.");return;}
+            if(!admin())return;String previous=e.tvgId;e.tvgId=value;if(!persist())e.tvgId=previous;dialog.dismiss();render();
+        }));dialog.show();
+    }
+    private void guideDialog(){
+        if(!admin())return;
+        if(busy){message("Aguarde a importação em andamento.");return;}
+        String info=guide.programmeCount==0?"Nenhum guia importado":guide.channels()+" canais no guia • "+guide.programmeCount+" programas";
+        String[] options=lastGuideUrl==null?new String[]{"Importar arquivo XMLTV / GZ","Consultar guia HTTPS"}:new String[]{"Importar arquivo XMLTV / GZ","Consultar guia HTTPS","Atualizar último endereço"};
+        new AlertDialog.Builder(this).setTitle(info).setItems(options,(d,n)->{
+            if(n==0){
+                try{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("*/*");startActivityForResult(i,GUIDE_PICK);}
+                catch(ActivityNotFoundException ex){message("Seletor indisponível; consulte um guia HTTPS.");}
+            }else if(n==1)guideRemoteDialog();else if(lastGuideUrl!=null)downloadGuide(lastGuideUrl);
+        }).setNegativeButton("Fechar",null).show();
+    }
+    private void guideRemoteDialog(){
+        LinearLayout body=dialogBody();EditText url=field("Endereço HTTPS do XMLTV ou XML.GZ",true);body.addView(url);
+        body.addView(text("Informe somente um guia autorizado. O endereço não é salvo no aparelho; o cache local é cifrado.",13,MUTED,false));
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Consultar programação").setView(body).setPositiveButton("Consultar",null).setNegativeButton("Cancelar",null).create();
+        dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            String u=LibraryCore.source(url.getText().toString().trim(),null);if(u==null||LibraryCore.cleartext(u)){url.setError("Informe uma URL HTTPS sem credenciais embutidas.");return;}
+            dialog.dismiss();downloadGuide(u);
+        }));dialog.show();
+    }
+    private void downloadGuide(String url){
+        if(!LibraryCore.permitted(url,false))return;
+        guideImport(()->{
+            HttpURLConnection con=(HttpURLConnection)new URL(url).openConnection();
+            con.setConnectTimeout(12000);con.setReadTimeout(15000);con.setInstanceFollowRedirects(false);con.setUseCaches(false);
+            try{if(con.getResponseCode()!=200)throw new IOException("Guia indisponível.");try(InputStream in=con.getInputStream()){return GuideCore.parse(in);}}finally{con.disconnect();}
+        },url);
+    }
+    private void guideImport(Callable<GuideCore.Guide> operation,String url){
+        if(busy||!admin())return;busy=true;message("Verificando programação…");
+        worker.submit(()->{
+            try{GuideCore.Guide parsed=operation.call();store.writeGuide(parsed);runOnUiThread(()->{
+                busy=false;if(isDestroyed()||isFinishing())return;guide=parsed;lastGuideUrl=url;
+                if(filter.equals("TV ao vivo")&&!fullscreen)render();else refreshGuideLabels();
+                message("Guia atualizado: "+guide.programmeCount+" programas. Não foram adicionadas fontes de vídeo.");
+            });}catch(Exception ex){runOnUiThread(()->{busy=false;if(!isDestroyed())message("Guia não importado: confira arquivo, horários, limite de 8 MB e conexão. O guia anterior foi preservado.");});}
+        });
+    }
     private void settingsDialog(){
-        String[] actions={"Adicionar fonte","Importar M3U","Lista HTTPS","Continuar assistindo","Exportar backup cifrado","Restaurar backup cifrado","Testes do aparelho"};
+        String[] actions={"Adicionar fonte","Importar M3U","Lista HTTPS","Continuar assistindo","Exportar backup cifrado","Restaurar backup cifrado","Guia eletrônico de programação","Testes do aparelho"};
         new AlertDialog.Builder(this).setTitle("Configurações").setItems(actions,(d,n)->{
-            switch(n){case 0:addDialog();break;case 1:openFile();break;case 2:remoteDialog();break;case 3:select("Continuar");break;case 4:backupDialog(true);break;case 5:backupDialog(false);break;case 6:qaDialog();break;}
+            switch(n){case 0:addDialog();break;case 1:openFile();break;case 2:remoteDialog();break;case 3:select("Continuar");break;case 4:backupDialog(true);break;case 5:backupDialog(false);break;case 6:guideDialog();break;case 7:qaDialog();break;}
         }).setNegativeButton("Fechar",null).show();
     }
     private void select(String target){
@@ -188,8 +287,9 @@ public class MainActivity extends Activity {
         boolean home=filter.equals("Início");
         if(!fullscreen){search.setVisibility(home?View.GONE:View.VISIBLE);filterScroll.setVisibility(home?View.GONE:View.VISIBLE);total.setVisibility(home?View.GONE:View.VISIBLE);}
         for(int i=0;i<primaryNav.getChildCount();i++){View v=primaryNav.getChildAt(i);if(v instanceof Button){boolean active=filter.equals(v.getTag());bStyle((Button)v,active);v.setSelected(active);}}
-        catalog.removeAllViews();if(home){renderHome();return;}
+        guideLabels.clear();liveGuideInfo=null;groupButton=null;sortButton=null;catalog.removeAllViews();if(home){renderHome();return;}
         List<LibraryCore.Entry> rows=LibraryCore.search(entries,filter,search.getText().toString());
+        if(filter.equals("TV ao vivo")){renderLiveControls();rows=LibraryCore.organizeChannels(rows,liveGroup,liveFavoritesFirst);}
         total.setText((filter.equals("Favoritos")?"Minha lista":filter)+" • "+rows.size()+" fontes");
         for(int i=0;i<filters.getChildCount();i++){View v=filters.getChildAt(i);if(v instanceof Button)bStyle((Button)v,((Button)v).getText().toString().equals(filter));}
         if(rows.isEmpty()){TextView empty=text("Nenhum título nesta categoria.",16,MUTED,false);catalog.addView(empty);return;}
@@ -199,7 +299,12 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams line=new LinearLayout.LayoutParams(-1,-2);line.bottomMargin=px(5);row.setBackground(shape(0xff111c29,0,0));
             Button play=button((e.position>0?"▶ Continuar: ":"▶ ")+e.name+(LibraryCore.cleartext(e.url)?" • HTTP":""),()->choose(e));
             play.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);play.setSingleLine(true);play.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            row.addView(play,new LinearLayout.LayoutParams(0,-2,1));Button star=button(e.favorite?"★":"☆",()->{
+            if(LibraryCore.live(e)){
+                LinearLayout info=new LinearLayout(this);info.setOrientation(LinearLayout.VERTICAL);info.addView(play,new LinearLayout.LayoutParams(-1,-2));
+                TextView schedule=text(guideSummary(e,System.currentTimeMillis()),12,MUTED,false);schedule.setPadding(px(8),px(4),px(8),px(3));schedule.setMaxLines(3);schedule.setEllipsize(TextUtils.TruncateAt.END);info.addView(schedule);
+                guideLabels.put(schedule,e);row.addView(info,new LinearLayout.LayoutParams(0,-2,1));
+            }else row.addView(play,new LinearLayout.LayoutParams(0,-2,1));
+            Button star=button(e.favorite?"★":"☆",()->{
                 if(!writable)return;boolean old=e.favorite;e.favorite=!old;if(!persist())e.favorite=old;render();
             });star.setContentDescription(e.favorite?"Remover dos favoritos":"Adicionar aos favoritos");add(row,star);
             Button more=button("···",()->entryMenu(e));more.setContentDescription("Gerenciar "+e.name);add(row,more);catalog.addView(row,line);
@@ -214,8 +319,11 @@ public class MainActivity extends Activity {
     }
     private boolean admin(){if(!writable){message("Alterações bloqueadas: biblioteca indisponível.");return false;}return true;}
     private void entryMenu(LibraryCore.Entry e){
-        new AlertDialog.Builder(this).setTitle(e.name).setItems(new String[]{"Reproduzir desde o início","Remover da biblioteca"},(d,n)->{
+        String[] choices=LibraryCore.live(e)?new String[]{"Reproduzir desde o início","Ver programação","Vincular ID do guia","Remover da biblioteca"}:new String[]{"Reproduzir desde o início","Remover da biblioteca"};
+        new AlertDialog.Builder(this).setTitle(e.name).setItems(choices,(d,n)->{
             if(n==0){choose(e,0);}
+            else if(LibraryCore.live(e)&&n==1){programmeDialog(e);}
+            else if(LibraryCore.live(e)&&n==2){channelIdDialog(e);}
             else if(admin())new AlertDialog.Builder(this).setMessage("Remover esta fonte e seu progresso local?").setNegativeButton("Cancelar",null)
                 .setPositiveButton("Remover",(x,y)->{if(current==e)stop(true);int i=entries.indexOf(e);if(i<0)return;entries.remove(i);if(!persist())entries.add(i,e);render();}).show();
         }).show();
@@ -286,7 +394,7 @@ public class MainActivity extends Activity {
         final ArrayList<LibraryCore.Entry> snapshot=new ArrayList<>();
         if(export){
             remember(true);
-            for(LibraryCore.Entry e:entries){LibraryCore.Entry copy=new LibraryCore.Entry(e.name,e.url,e.group,e.category,e.format,e.batch);copy.favorite=e.favorite;copy.position=e.position;snapshot.add(copy);}
+            for(LibraryCore.Entry e:entries){LibraryCore.Entry copy=new LibraryCore.Entry(e.name,e.url,e.group,e.category,e.format,e.batch,e.tvgId);copy.favorite=e.favorite;copy.position=e.position;snapshot.add(copy);}
         }
         busy=true;message(export?"Protegendo backup…":"Verificando backup…");
         worker.submit(()->{
@@ -315,6 +423,11 @@ public class MainActivity extends Activity {
     @Override protected void onActivityResult(int req,int result,Intent data){
         super.onActivityResult(req,result,data);
         if(req==BACKUP_EXPORT||req==BACKUP_IMPORT){handleBackup(req,result,data);return;}
+        if(req==GUIDE_PICK){
+            if(result==RESULT_OK&&data!=null&&data.getData()!=null&&!busy){
+                Uri uri=data.getData();guideImport(()->{try(InputStream in=getContentResolver().openInputStream(uri)){return GuideCore.parse(in);}},null);
+            }return;
+        }
         if(req==PICK&&result==RESULT_OK&&data!=null&&data.getData()!=null&&admin()&&!busy){
             Uri uri=data.getData();importAsync(()->{try(InputStream in=getContentResolver().openInputStream(uri)){return LibraryCore.parse(readBounded(in),null);}});
         }
@@ -363,7 +476,7 @@ public class MainActivity extends Activity {
     }
     private void createPlayer(boolean allowHttp,boolean qa){
         allowHttpForCurrent=allowHttp;qaMode=qa;
-        DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setUserAgent("UltraTV-Android/0.65")
+        DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setUserAgent("UltraTV-Android/0.66")
             .setAllowCrossProtocolRedirects(false).setConnectTimeoutMs(10000).setReadTimeoutMs(15000);
         DefaultDataSource.Factory regular=new DefaultDataSource.Factory(this,http);
         ResolvingDataSource.Factory secure=new ResolvingDataSource.Factory(regular,spec->{
@@ -430,6 +543,7 @@ public class MainActivity extends Activity {
     }
     private void manualReconnect(){if(player!=null){generation++;retryScheduled=false;retry=0;waitingNetwork=false;player.prepare();player.play();stallSince=SystemClock.elapsedRealtime();}}
     private final Runnable heartbeat=new Runnable(){@Override public void run(){
+        if(foreground&&SystemClock.elapsedRealtime()-lastGuideTick>=30000){lastGuideTick=SystemClock.elapsedRealtime();refreshGuideLabels();}
         if(player!=null&&foreground){
             remember(false);long now=SystemClock.elapsedRealtime(),pos=player.getCurrentPosition();
             if(waitingNetwork&&online()&&player.getPlayWhenReady())scheduleRetry();
@@ -469,7 +583,7 @@ public class MainActivity extends Activity {
     }
     boolean qaHasFrame(){return frameRendered&&player!=null&&player.getCurrentPosition()>250;}
     boolean qaHasError(){return player!=null&&player.getPlayerError()!=null;}
-    @Override protected void onStart(){super.onStart();foreground=true;}
+    @Override protected void onStart(){super.onStart();foreground=true;refreshGuideLabels();}
     @Override protected void onStop(){foreground=false;if(player!=null){remember(true);player.pause();}super.onStop();}
     @Override public void onBackPressed(){if(fullscreen){toggleFullscreen();return;}if(player!=null){stop(true);return;}super.onBackPressed();}
     @Override protected void onDestroy(){clearBackupPass();handler.removeCallbacksAndMessages(null);stop(false);worker.shutdownNow();super.onDestroy();}

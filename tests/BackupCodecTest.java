@@ -9,16 +9,33 @@ public class BackupCodecTest{
     static void check(boolean ok,String label){if(!ok)throw new AssertionError(label);checks++;System.out.println("PASS | "+label);}
     interface Operation{void run()throws Exception;}
     static void rejects(Operation r,String label)throws Exception{try{r.run();throw new AssertionError(label);}catch(IOException|java.security.GeneralSecurityException|IllegalArgumentException e){check(true,label);}}
+    static byte[] legacy(Entry entry,char[] pass)throws Exception{
+        ByteArrayOutputStream buf=new ByteArrayOutputStream();
+        try(DataOutputStream out=new DataOutputStream(buf)){
+            out.writeInt(1);out.writeUTF(entry.name);out.writeUTF(entry.url);out.writeUTF(entry.group);out.writeUTF(entry.category);out.writeUTF(entry.format);out.writeUTF(entry.batch);out.writeBoolean(entry.favorite);out.writeLong(entry.position);
+        }
+        byte[] header=new byte[33];header[0]='U';header[1]='T';header[2]='V';header[3]='B';header[4]=1;
+        new java.security.SecureRandom().nextBytes(header);header[0]='U';header[1]='T';header[2]='V';header[3]='B';header[4]=1;
+        byte[] salt=Arrays.copyOfRange(header,5,21),iv=Arrays.copyOfRange(header,21,33);
+        javax.crypto.spec.PBEKeySpec spec=new javax.crypto.spec.PBEKeySpec(pass,salt,600000,256);
+        byte[] key=javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).getEncoded();spec.clearPassword();
+        javax.crypto.Cipher cipher=javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(javax.crypto.Cipher.ENCRYPT_MODE,new javax.crypto.spec.SecretKeySpec(key,"AES"),new javax.crypto.spec.GCMParameterSpec(128,iv));
+        cipher.updateAAD(header);byte[] encrypted=cipher.doFinal(buf.toByteArray());byte[] blob=Arrays.copyOf(header,header.length+encrypted.length);
+        System.arraycopy(encrypted,0,blob,header.length,encrypted.length);Arrays.fill(key,(byte)0);return blob;
+    }
     public static void main(String[] args)throws Exception{
         char[] pass="Frase de teste 123456".toCharArray();
-        Entry e=new Entry("Ação","https://example.test/midia?code=fixture","Cinema","Filmes","file","lote");e.favorite=true;e.position=88500;
+        Entry e=new Entry("Ação","https://example.test/midia?code=fixture","Cinema","Filmes","file","lote","qa-id");e.favorite=true;e.position=88500;
         List<Entry> rows=Collections.singletonList(e);
         byte[] a=BackupCodec.seal(rows,pass),b=BackupCodec.seal(rows,pass);
         check(!Arrays.equals(a,b),"Salt e IV aleatórios");
         check(!new String(a,StandardCharsets.ISO_8859_1).contains("example.test"),"URL não exposta no arquivo cifrado");
         Entry r=BackupCodec.open(a,pass).get(0);
-        check(r.name.equals(e.name)&&r.url.equals(e.url)&&r.group.equals(e.group)&&r.batch.equals(e.batch)&&r.category.equals(e.category)&&r.format.equals(e.format),"Backup preserva metadados");
+        check(r.name.equals(e.name)&&r.url.equals(e.url)&&r.group.equals(e.group)&&r.batch.equals(e.batch)&&r.category.equals(e.category)&&r.format.equals(e.format)&&r.tvgId.equals(e.tvgId),"Backup preserva metadados");
         check(r.favorite&&r.position==88500,"Backup preserva favoritos e progresso");
+        Entry old=BackupCodec.open(legacy(e,pass),pass).get(0);
+        check(old.tvgId.isEmpty()&&old.favorite&&old.position==e.position&&old.url.equals(e.url),"Backup 0.65 (v1) restaurado sem perda");
         rejects(()->BackupCodec.open(a,"Frase de teste errada".toCharArray()),"Senha incorreta rejeitada");
         byte[] tamper=a.clone();tamper[tamper.length-1]^=1;
         rejects(()->BackupCodec.open(tamper,pass),"Arquivo adulterado rejeitado");

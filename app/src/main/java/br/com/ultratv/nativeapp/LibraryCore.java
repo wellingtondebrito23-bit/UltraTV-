@@ -11,10 +11,14 @@ public final class LibraryCore {
     public static final int MAX_BYTES = 10_000_000, MAX_ITEMS = 10_000;
     public static final class Entry {
         public final String name, url, group, category, format, batch;
+        public String tvgId;
         public boolean favorite;
         public long position;
         public Entry(String name, String url, String group, String category, String format, String batch) {
-            this.name=name; this.url=url; this.group=group; this.category=category; this.format=format; this.batch=batch;
+            this(name,url,group,category,format,batch,"");
+        }
+        public Entry(String name,String url,String group,String category,String format,String batch,String tvgId){
+            this.name=name; this.url=url; this.group=group; this.category=category; this.format=format; this.batch=batch;this.tvgId=truncate(tvgId==null?"":tvgId.trim(),200);
         }
     }
     public static String normalize(String value) {
@@ -73,19 +77,20 @@ public final class LibraryCore {
             if(safe==null||cleartext(safe))throw new IllegalArgumentException("Manifesto HLS: informe o endereço HTTPS, não seus segmentos.");
             return Collections.singletonList(new Entry("Transmissão HLS",safe,"","A revisar","hls",UUID.randomUUID().toString()));
         }
-        List<Entry> result=new ArrayList<>();String name="",group="",tvg="",batch=UUID.randomUUID().toString();int count=0;
+        List<Entry> result=new ArrayList<>();String name="",group="",tvg="",tvgId="",batch=UUID.randomUUID().toString();int count=0;
         for(int i=begin+1;i<lines.length;i++){
             String l=lines[i].trim();if(l.isEmpty())continue;
-            if(l.startsWith("#EXTINF:")){name=title(l);group=attr(l,"group-title");tvg=attr(l,"tvg-name");continue;}
+            if(l.startsWith("#EXTINF:")){name=title(l);group=attr(l,"group-title");tvg=attr(l,"tvg-name");tvgId=attr(l,"tvg-id");continue;}
             if(l.startsWith("#EXTGRP:")){group=l.substring(8).trim();continue;}
             if(l.startsWith("#"))continue;
             if(++count>MAX_ITEMS)throw new IllegalArgumentException("Limite de 10.000 fontes por lista.");
             String u=source(l,base);
             if(u!=null){
                 String label=name.isEmpty()?(tvg.isEmpty()?"Transmissão "+(result.size()+1):tvg):name;
-                result.add(new Entry(truncate(label,200),u,truncate(group,120),category(group,label),format(u),batch));
+                String cat=category(group,label);if(cat.equals("A revisar")&&!tvgId.trim().isEmpty())cat="TV ao vivo";
+                result.add(new Entry(truncate(label,200),u,truncate(group,120),cat,format(u),batch,tvgId));
             }
-            name="";group="";tvg="";
+            name="";group="";tvg="";tvgId="";
         }
         if(result.isEmpty())throw new IllegalArgumentException("Nenhuma fonte HTTP/HTTPS válida.");
         return result;
@@ -105,12 +110,22 @@ public final class LibraryCore {
         String[] words=normalize(query).split("\\s+");List<Entry> out=new ArrayList<>();
         for(Entry e:entries){
             if("Favoritos".equals(group)&&!e.favorite || "Continuar".equals(group)&&e.position<=0)continue;
-            if(!Arrays.asList("Todos","Favoritos","Continuar").contains(group)&&!group.equals(e.category))continue;
+            if(!Arrays.asList("Todos","Favoritos","Continuar").contains(group)&&!(group.equals("TV ao vivo")?live(e):group.equals(e.category)))continue;
             String text=normalize(e.name+" "+e.group+" "+e.category);boolean ok=true;
             for(String term:words)if(!text.contains(term)){ok=false;break;}
             if(ok)out.add(e);
         }
         return out;
+    }
+    public static boolean live(Entry e){
+        return e.category.equals("TV ao vivo")||(!e.tvgId.isEmpty()&&(e.category.equals("Esportes")||e.category.equals("Infantil")));
+    }
+    public static List<Entry> organizeChannels(List<Entry> input,String group,boolean favoritesFirst){
+        ArrayList<Entry> out=new ArrayList<>();
+        for(Entry e:input)if(live(e)&&(group==null||group.equals(e.group)))out.add(e);
+        Map<Entry,String> sortNames=new IdentityHashMap<>();for(Entry e:out)sortNames.put(e,normalize(e.name));
+        Comparator<Entry> byName=(a,b)->{if(favoritesFirst&&a.favorite!=b.favorite)return a.favorite?-1:1;int cmp=sortNames.get(a).compareTo(sortNames.get(b));return cmp!=0?cmp:a.name.compareTo(b.name);};
+        Collections.sort(out,byName);return out;
     }
     // Periodic persistence is throttled; lifecycle/explicit stop forces the last meaningful position.
     public static boolean shouldSavePosition(long position,long duration,long lastSaved,boolean force){
