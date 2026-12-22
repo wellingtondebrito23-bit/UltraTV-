@@ -189,6 +189,34 @@ public class PlaybackTest {
             });
         }
     }
+    @Test public void seriesDetailsAndMovieUI() throws Exception{
+        android.content.Context ctx=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getTargetContext();
+        SecureLibrary store=new SecureLibrary(ctx);java.util.List<LibraryCore.Entry> before=store.read();
+        LibraryCore.Entry a=new LibraryCore.Entry("Série Sintética S01E01","https://example.test/episode1","QA","Séries","auto","fixture"),
+            b=new LibraryCore.Entry("Série Sintética 1x02","https://example.test/episode2","QA","Séries","auto","fixture"),
+            c=new LibraryCore.Entry("Série Sintética S02E01","https://example.test/episode3","QA","Séries","auto","fixture"),
+            film=new LibraryCore.Entry("Filme Sintético","https://example.test/movie","QA","Filmes","auto","fixture");
+        film.position=120000;
+        try{
+            store.write(java.util.Arrays.asList(a,b,c,film));
+            try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+                scenario.onActivity(activity->{
+                    android.view.View root=activity.getWindow().getDecorView();
+                    button(root,"Séries").performClick();android.widget.Button series=button(root,"Série Sintética • 2 temp. • 3 ep. • QA");
+                    assertNotNull("Série agrupada não encontrada",series);series.performClick();
+                    assertNotNull(button(root,"Temporada 1"));assertNotNull(button(root,"Temporada 2"));
+                    button(root,"Temporada 2").performClick();assertNotNull(button(root,"Série Sintética S02E01"));assertNull(button(root,"Série Sintética S01E01"));
+                    button(root,"Série Sintética S02E01").performClick();assertNotNull(button(root,"Assistir"));
+                    assertNotNull(button(root,"Temporadas e episódios"));activity.onBackPressed();assertNotNull(button(root,"Temporada 2"));
+                    activity.onBackPressed();assertNotNull(button(root,"Série Sintética • 2 temp. • 3 ep. • QA"));
+                    button(root,"Filmes").performClick();button(root,"Filme Sintético").performClick();assertNotNull(button(root,"Continuar assistindo"));assertNotNull(button(root,"Recomeçar"));
+                    assertNotNull(button(root,"☆ Minha lista"));button(root,"☆ Minha lista").performClick();assertNotNull(button(root,"★ Remover da minha lista"));
+                    activity.onBackPressed();assertNotNull(button(root,"Filme Sintético"));
+                });
+            }
+            assertTrue(store.read().get(3).favorite);
+        }finally{store.write(before);}
+    }
     @Test public void largePlaylistReadOnAndroid() throws Exception {
         android.content.Context ctx=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getTargetContext();
         java.io.File f=java.io.File.createTempFile("ultra-qa-",".m3u",ctx.getCacheDir());

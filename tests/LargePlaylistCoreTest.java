@@ -24,6 +24,8 @@ public final class LargePlaylistCoreTest {
         r=scan(M3U,"TV ao vivo","noticias",true,2,Collections.singletonList(new LibraryCore.Entry("Já existe","https://example.test/a.m3u8","","TV ao vivo","hls","")));
         check(r.rows.size()==2&&r.duplicates==2&&r.rows.stream().anyMatch(e->LibraryCore.cleartext(e.url)),"HTTP opcional e registros existentes preservados");
         r=scan(M3U,"Filmes","",false,10,empty);check(r.rows.size()==1&&r.rows.get(0).name.equals("Filme Sintético"),"Categoria e atributo de aspas simples");
+        LargePlaylistCore.Result first=scan(M3U,"TV ao vivo","noticias",false,1,empty),second=scan(M3U,"Filmes","",false,1,empty),changed=scan(M3U+"\n", "Filmes","",false,1,empty);
+        check(first.rows.get(0).batch.equals(second.rows.get(0).batch)&&!first.rows.get(0).batch.equals(changed.rows.get(0).batch),"Lotes do mesmo arquivo têm origem estável; arquivo alterado possui outra origem");
         String annotated="#EXTM3U\n#EXT-X-SESSION-DATA:DATA-ID=\"test\",VALUE=\"fixture\"\n#EXTINF:-1 group-title=\"TV ao vivo\",Sintético\nhttps://example.test/live";
         check(scan(annotated,"TV ao vivo","",false,10,empty).rows.size()==1&&LibraryCore.parse(annotated,null).size()==1,"Metadado SESSION-DATA aceito sem confundir catálogo com HLS");
         reject(M3U,"Todos","","Filtro obrigatório para impedir importação indiscriminada");

@@ -2,6 +2,7 @@ package br.com.ultratv.nativeapp;
 
 import java.io.*;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.*;
 import java.util.regex.*;
 
@@ -23,13 +24,13 @@ public final class LargePlaylistCore {
     }
     /** Reads bounded UTF-8 lines from chunks, without allocating the whole file or unbounded lines. */
     private static final class Lines {
-        final InputStream in;final byte[] buf=new byte[65536],line=new byte[MAX_LINE];int at=0,end=0,bytes=0,lines=0;
-        Lines(InputStream in){this.in=in;}
+        final InputStream in;final MessageDigest digest;final byte[] buf=new byte[65536],line=new byte[MAX_LINE];int at=0,end=0,bytes=0,lines=0;
+        Lines(InputStream in) throws IOException{this.in=in;try{digest=MessageDigest.getInstance("SHA-256");}catch(java.security.NoSuchAlgorithmException e){throw new IOException("SHA-256 indisponível",e);}}
         String next() throws IOException {
             int n=0;
             while(true){
                 if(Thread.currentThread().isInterrupted())throw new InterruptedIOException("Leitura cancelada.");
-                if(at==end){int read=in.read(buf);if(read<0){if(n==0)return null;break;}if(read==0)continue;bytes+=read;if(bytes>MAX_BYTES)throw new IOException("Lista acima de 200 MB.");at=0;end=read;}
+                if(at==end){int read=in.read(buf);if(read<0){if(n==0)return null;break;}if(read==0)continue;digest.update(buf,0,read);bytes+=read;if(bytes>MAX_BYTES)throw new IOException("Lista acima de 200 MB.");at=0;end=read;}
                 int start=at;while(at<end&&buf[at]!='\n')at++;
                 int size=at-start;if(n+size>MAX_LINE)throw new IOException("Linha acima de 32 KiB.");
                 System.arraycopy(buf,start,line,n,size);n+=size;
@@ -52,7 +53,7 @@ public final class LargePlaylistCore {
         Lines lines=new Lines(in);String s;
         do{s=lines.next();if(s!=null&&s.startsWith("\uFEFF"))s=s.substring(1).trim();}while(s!=null&&s.isEmpty());
         if(s==null||!HEADER.matcher(s).matches())throw new IOException("Lista M3U inválida.");
-        String label="",group="",id="",tvg="",batch=UUID.randomUUID().toString();
+        String label="",group="",id="",tvg="",batch="";
         int total=0,http=0,https=0,invalid=0,matched=0,duplicates=0,omitted=0;
         while((s=lines.next())!=null){
             if(s.isEmpty())continue;
@@ -78,6 +79,9 @@ public final class LargePlaylistCore {
             }
             label="";group="";id="";tvg="";
         }
-        return new Result(rows,total,https,http,invalid,matched,duplicates,omitted);
+        StringBuilder hash=new StringBuilder("m3u-sha256-");for(byte b:lines.digest.digest()){hash.append(Character.forDigit((b>>>4)&15,16));hash.append(Character.forDigit(b&15,16));}
+        String origin=hash.toString();List<LibraryCore.Entry> sealed=new ArrayList<>(rows.size());
+        for(LibraryCore.Entry e:rows)sealed.add(new LibraryCore.Entry(e.name,e.url,e.group,e.category,e.format,origin,e.tvgId));
+        return new Result(sealed,total,https,http,invalid,matched,duplicates,omitted);
     }
 }

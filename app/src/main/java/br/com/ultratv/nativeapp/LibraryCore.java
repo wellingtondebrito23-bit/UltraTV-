@@ -139,19 +139,5 @@ public final class LibraryCore {
         for(Entry e:entries){if(!permitted(e.url,false))continue;if(candidate==null||e.position>0&&candidate.position<=0)candidate=e;}
         return candidate;
     }
-    private static final Pattern EP=Pattern.compile("^(.*?)\\s+[sStT](\\d{1,3})\\s*[eE](\\d{1,4})(?!\\w)",Pattern.CASE_INSENSITIVE);
-    public static Entry nextEpisode(Entry current,List<Entry> entries){
-        if(current==null||!"Séries".equals(current.category)||current.batch.isEmpty())return null;
-        Matcher a=EP.matcher(current.name);
-        if(!a.find())return null;
-        String key=normalize(a.group(1));int season=Integer.parseInt(a.group(2)),next=Integer.parseInt(a.group(3))+1;
-        Entry found=null;
-        for(Entry e:entries){if(!e.category.equals("Séries")||!e.batch.equals(current.batch)||!normalize(e.group).equals(normalize(current.group)))continue;
-            Matcher b=EP.matcher(e.name);
-            if(b.find()&&normalize(b.group(1)).equals(key)&&Integer.parseInt(b.group(2))==season&&Integer.parseInt(b.group(3))==next){
-                if(found!=null)return null;found=e;
-            }
-        }
-        return found;
-    }
+    public static Entry nextEpisode(Entry current,List<Entry> entries){return SeriesCore.next(current,entries);}
 }

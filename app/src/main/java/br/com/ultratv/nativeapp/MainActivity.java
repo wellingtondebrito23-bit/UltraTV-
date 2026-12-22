@@ -34,6 +34,12 @@ public class MainActivity extends Activity {
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final ArrayList<LibraryCore.Entry> entries=new ArrayList<>();
+    private CatalogIndex cachedCatalog;
+    private String catalogGroup=null;private boolean catalogFavoritesFirst=true;
+    private SeriesCore.Key selectedSeries=null;private int selectedSeason=0;private LibraryCore.Entry selectedTitle=null;
+    private CatalogIndex index(){if(cachedCatalog==null)cachedCatalog=new CatalogIndex(entries);return cachedCatalog;}
+    private void invalidateCatalog(){cachedCatalog=null;}
+
     private SecureLibrary store,profileMetaStore;
     private ProfileCore.State profileState=ProfileCore.initial();
     private boolean profilesReadable=true,switchingProfile=false;
@@ -460,7 +466,7 @@ public class MainActivity extends Activity {
                 if(next.restricted())for(Iterator<LibraryCore.Entry> it=rows.iterator();it.hasNext();)if(!LibraryCore.permitted(it.next().url,false))it.remove();
                 GuideCore.Guide loaded;try{loaded=targetStore.readGuide();}catch(Exception e){loaded=GuideCore.empty();}
                 final GuideCore.Guide newGuide=loaded;profileMetaStore.writeProfiles(next);
-                runOnUiThread(()->{busy=false;switchingProfile=false;if(isDestroyed())return;stop(false);profileState=next;store=targetStore;entries.clear();entries.addAll(rows);guide=newGuide;writable=true;liveGroup=null;lastGuideUrl=null;select("Início");focusPrimary();message("Perfil ativo: "+next.current().name);});
+                runOnUiThread(()->{busy=false;switchingProfile=false;if(isDestroyed())return;stop(false);profileState=next;store=targetStore;entries.clear();entries.addAll(rows);invalidateCatalog();guide=newGuide;writable=true;liveGroup=null;lastGuideUrl=null;select("Início");focusPrimary();message("Perfil ativo: "+next.current().name);});
             }catch(Exception e){runOnUiThread(()->{busy=false;switchingProfile=false;if(!isDestroyed())message("Perfil indisponível. Troca cancelada; dados anteriores preservados.");});}
         });
     }
@@ -474,7 +480,7 @@ public class MainActivity extends Activity {
         }).setNegativeButton("Fechar",null).show();
     }
     private void select(String target){
-        filter=target;visibleLimit=80;search.setText("");handler.removeCallbacks(refreshCatalog);search.clearFocus();render();libraryScroll.scrollTo(0,0);
+        filter=target;selectedSeries=null;selectedSeason=0;selectedTitle=null;catalogGroup=null;visibleLimit=80;search.setText("");handler.removeCallbacks(refreshCatalog);search.clearFocus();render();libraryScroll.scrollTo(0,0);
     }
     private void focusPrimary(){
         if(primaryNav==null||primaryNav.getVisibility()!=View.VISIBLE)return;
@@ -498,51 +504,150 @@ public class MainActivity extends Activity {
             }
         }else{
             hero.addView(text(featured.category,14,ACCENT,true));hero.addView(text(featured.name,26,TEXT,true));
-            add(hero,button(featured.position>0?"Continuar assistindo":"Assistir",()->choose(featured)));
+            add(hero,button(featured.position>0?"Continuar assistindo":"Assistir",()->openEntry(featured)));
         }
         LinearLayout shortcuts=scrollingRow(catalog);add(shortcuts,button("Agenda ao vivo",()->select("Agenda")));add(shortcuts,button("Rádios",()->select("Rádios")));add(shortcuts,button("Esportes",()->select("Esportes")));
         for(String group:new String[]{"Continuar","Filmes","Séries","TV ao vivo","Rádios","Favoritos"}){
-            List<LibraryCore.Entry> rows=LibraryCore.search(entries,group,"");if(rows.isEmpty())continue;
+            List<LibraryCore.Entry> rows=index().search(group,"",null,false,false);if(rows.isEmpty())continue;
             TextView heading=text(group.equals("Continuar")?"Continuar assistindo":group.equals("Favoritos")?"Minha lista":group,20,TEXT,true);heading.setPadding(0,px(16),0,px(7));catalog.addView(heading);
             LinearLayout shelf=scrollingRow(catalog);
+            if(group.equals("Séries")){
+                SeriesCore.Catalog grouped=index().seriesMatching(rows);
+                int count=0;
+                for(SeriesCore.Series series:grouped.series){if(count++>=12)break;
+                    Button card=button(series.title+" • "+series.seasons.size()+" temp.",()->openSeries(series.key));card.setMaxLines(3);
+                    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(px(isTv?220:160),px(isTv?120:104));lp.setMargins(px(2),px(3),px(8),px(3));shelf.addView(card,lp);
+                }
+                rows=grouped.ungrouped.subList(0,Math.min(grouped.ungrouped.size(),Math.max(0,12-count)));
+            }
             for(LibraryCore.Entry entry:rows.subList(0,Math.min(rows.size(),12))){
-                Button card=button((entry.position>0?"▶ Continuar: ":"▶ ")+entry.name,()->choose(entry));card.setMaxLines(3);card.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                Button card=button((entry.position>0?"▶ Continuar: ":"▶ ")+entry.name,()->openEntry(entry));card.setMaxLines(3);card.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(px(isTv?220:160),px(isTv?120:104));lp.setMargins(px(2),px(3),px(8),px(3));shelf.addView(card,lp);
             }
             add(catalog,button("Ver todos • "+heading.getText(),()->select(group)));
         }
     }
+    private void openEntry(LibraryCore.Entry e){
+        if(!entries.contains(e))return;
+        if("Filmes".equals(e.category)||"Séries".equals(e.category)){
+            selectedTitle=e;visibleLimit=80;render();libraryScroll.scrollTo(0,0);
+        }else choose(e);
+    }
+    private void openSeries(SeriesCore.Key key){
+        if(index().series(key)==null)return;
+        filter="Séries";selectedSeries=key;selectedSeason=0;selectedTitle=null;visibleLimit=80;
+        search.setText("");handler.removeCallbacks(refreshCatalog);search.clearFocus();render();libraryScroll.scrollTo(0,0);
+    }
+    private void backCatalog(){
+        if(selectedTitle!=null)selectedTitle=null;else if(selectedSeries!=null){selectedSeries=null;selectedSeason=0;}
+        visibleLimit=80;render();libraryScroll.scrollTo(0,0);if(isTv)focusPrimary();
+    }
+    private void toggleFavorite(LibraryCore.Entry e){
+        if(!writable||!entries.contains(e))return;
+        boolean old=e.favorite;e.favorite=!old;if(!persist())e.favorite=old;render();
+    }
+    private void renderTitle(LibraryCore.Entry e){
+        add(catalog,button("‹ Voltar",this::backCatalog));
+        LinearLayout hero=new LinearLayout(this);hero.setOrientation(LinearLayout.VERTICAL);
+        hero.setPadding(px(20),px(22),px(20),px(18));
+        GradientDrawable bg=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff214454,0xff101b29});bg.setCornerRadius(dp(18));hero.setBackground(bg);
+        catalog.addView(hero,new LinearLayout.LayoutParams(-1,-2));
+        hero.addView(text(e.category+(e.group.isEmpty()?"":" • "+e.group),14,ACCENT,true));
+        hero.addView(text(e.name,28,TEXT,true));
+        if(e.position>0){long mins=e.position/60000;hero.addView(text("Retomar de "+mins+" min",14,MUTED,false));}
+        if(LibraryCore.cleartext(e.url))hero.addView(text("Fonte HTTP • conexão sem criptografia",14,MUTED,false));
+        LinearLayout actions=scrollingRow(hero);
+        add(actions,button(e.position>0?"Continuar assistindo":"Assistir",()->{if(entries.contains(e))choose(e);}));
+        if(e.position>0)add(actions,button("Recomeçar",()->{if(entries.contains(e))choose(e,0);}));
+        add(actions,button(e.favorite?"★ Remover da minha lista":"☆ Minha lista",()->toggleFavorite(e)));
+        SeriesCore.Episode ep=SeriesCore.parse(e);
+        if(ep!=null){
+            SeriesCore.Series series=index().series(ep.key);
+            if(series!=null)add(hero,button("Temporadas e episódios",()->openSeries(ep.key)));
+            LibraryCore.Entry next=LibraryCore.nextEpisode(e,entries);
+            if(next!=null)add(hero,button("Próximo episódio",()->openEntry(next)));
+        }
+        if(isTv&&actions.getChildCount()>0)actions.getChildAt(0).requestFocus();
+    }
+    private void renderSeriesDetail(SeriesCore.Series series){
+        add(catalog,button("‹ Todas as séries",this::backCatalog));
+        catalog.addView(text(series.title,27,TEXT,true));if(!series.group.isEmpty())catalog.addView(text(series.group,13,MUTED,false));
+        LibraryCore.Entry resume=series.resume();if(resume!=null)add(catalog,button(resume.position>0?"Continuar assistindo":"Assistir primeiro episódio",()->{if(entries.contains(resume))choose(resume);}));
+        else catalog.addView(text("Selecione o episódio desejado.",14,MUTED,false));
+        LinearLayout seasons=scrollingRow(catalog);
+        Button all=button("Todas",()->{selectedSeason=0;visibleLimit=80;render();});all.setSelected(selectedSeason==0);add(seasons,all);
+        for(int season:series.seasons){Button b=button("Temporada "+season,()->{selectedSeason=season;visibleLimit=80;render();});b.setSelected(selectedSeason==season);add(seasons,b);}
+        List<LibraryCore.Entry> episodeRows=series.entries(selectedSeason);
+        catalog.addView(text(episodeRows.size()+" episódios",14,MUTED,false));appendRows(episodeRows,visibleLimit);
+    }
+    private void catalogGroupDialog(){
+        final String active=filter;List<String> groups=index().groups(active);String[] labels=new String[groups.size()+1];labels[0]="Todos os grupos";
+        for(int n=0;n<groups.size();n++)labels[n+1]=groups.get(n).isEmpty()?"Sem grupo":groups.get(n);
+        new AlertDialog.Builder(this).setTitle("Grupos de "+active).setItems(labels,(d,n)->{
+            if(!active.equals(filter))return;catalogGroup=n==0?null:groups.get(n-1);visibleLimit=80;render();libraryScroll.scrollTo(0,0);if(isTv&&groupButton!=null)groupButton.requestFocus();
+        }).setNegativeButton("Fechar",null).show();
+    }
+    private void renderCatalogControls(){
+        LinearLayout controls=scrollingRow(catalog);
+        groupButton=button(catalogGroup==null?"Todos os grupos":"Grupo: "+(catalogGroup.isEmpty()?"Sem grupo":LibraryCore.truncate(catalogGroup,28)),this::catalogGroupDialog);add(controls,groupButton);
+        sortButton=button(catalogFavoritesFirst?"Favoritos primeiro":"Ordem A–Z",()->{catalogFavoritesFirst=!catalogFavoritesFirst;visibleLimit=80;render();if(isTv&&sortButton!=null)sortButton.requestFocus();});add(controls,sortButton);
+    }
     private void render(){
         if(catalog==null)return;
         updateProfileLabel();
-        boolean home=filter.equals("Início");
-        if(!fullscreen&&!pipMode){search.setVisibility(home?View.GONE:View.VISIBLE);filterScroll.setVisibility(home||filter.equals("Agenda")?View.GONE:View.VISIBLE);total.setVisibility(home?View.GONE:View.VISIBLE);}
+        if(selectedTitle!=null&&!entries.contains(selectedTitle))selectedTitle=null;
+        SeriesCore.Series open=selectedSeries==null?null:index().series(selectedSeries);
+        if(open==null)selectedSeries=null;
+        boolean detail=selectedTitle!=null||open!=null,home=filter.equals("Início");
+        if(!fullscreen&&!pipMode){search.setVisibility(home||detail?View.GONE:View.VISIBLE);filterScroll.setVisibility(home||detail||filter.equals("Agenda")?View.GONE:View.VISIBLE);total.setVisibility(home||detail?View.GONE:View.VISIBLE);}
         for(int i=0;i<primaryNav.getChildCount();i++){View v=primaryNav.getChildAt(i);if(v instanceof Button){boolean active=filter.equals(v.getTag());bStyle((Button)v,active);v.setSelected(active);}}
-        guideLabels.clear();liveGuideInfo=null;groupButton=null;sortButton=null;catalog.removeAllViews();if(home){renderHome();return;}
-        search.setHint(filter.equals("Agenda")?"Buscar programação":"Buscar na biblioteca");
+        guideLabels.clear();liveGuideInfo=null;groupButton=null;sortButton=null;catalog.removeAllViews();
+        if(selectedTitle!=null){renderTitle(selectedTitle);return;}
+        if(open!=null){renderSeriesDetail(open);return;}
+        if(home){renderHome();return;}
+        search.setHint(filter.equals("Agenda")?"Buscar programação":"Buscar título, grupo ou episódio");
         if(filter.equals("Agenda")){renderAgenda();return;}
-        List<LibraryCore.Entry> rows=LibraryCore.search(entries,filter,search.getText().toString());
-        if(filter.equals("TV ao vivo")){renderLiveControls();rows=LibraryCore.organizeChannels(rows,liveGroup,liveFavoritesFirst);}
+        boolean live=filter.equals("TV ao vivo"),groups=!live&&!filter.equals("Favoritos")&&!filter.equals("Continuar");
+        List<LibraryCore.Entry> rows=index().search(filter,search.getText().toString(),groups?catalogGroup:live?liveGroup:null,groups||live,live?liveFavoritesFirst:groups&&catalogFavoritesFirst);
+        if(live)renderLiveControls();else if(groups)renderCatalogControls();
         total.setText((filter.equals("Favoritos")?"Minha lista":filter)+" • "+rows.size()+" fontes");
         for(int i=0;i<filters.getChildCount();i++){View v=filters.getChildAt(i);if(v instanceof Button)bStyle((Button)v,((Button)v).getText().toString().equals(filter));}
-        if(rows.isEmpty()){TextView empty=text("Nenhum título nesta categoria.",16,MUTED,false);catalog.addView(empty);return;}
-        int until=Math.min(rows.size(),visibleLimit);
-        for(int i=0;i<until;i++){
-            LibraryCore.Entry e=rows.get(i);LinearLayout row=horizontal();row.setPadding(px(3),px(3),px(3),px(3));
-            LinearLayout.LayoutParams line=new LinearLayout.LayoutParams(-1,-2);line.bottomMargin=px(5);row.setBackground(shape(0xff111c29,0,0));
-            Button play=button((e.position>0?"▶ Continuar: ":"▶ ")+e.name+(LibraryCore.cleartext(e.url)?" • HTTP":""),()->choose(e));
-            play.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);play.setSingleLine(true);play.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            if(LibraryCore.live(e)){
-                LinearLayout info=new LinearLayout(this);info.setOrientation(LinearLayout.VERTICAL);info.addView(play,new LinearLayout.LayoutParams(-1,-2));
-                TextView schedule=text(guideSummary(e,System.currentTimeMillis()),12,MUTED,false);schedule.setPadding(px(8),px(4),px(8),px(3));schedule.setMaxLines(3);schedule.setEllipsize(TextUtils.TruncateAt.END);info.addView(schedule);
-                guideLabels.put(schedule,e);row.addView(info,new LinearLayout.LayoutParams(0,-2,1));
-            }else row.addView(play,new LinearLayout.LayoutParams(0,-2,1));
-            Button star=button(e.favorite?"★":"☆",()->{
-                if(!writable)return;boolean old=e.favorite;e.favorite=!old;if(!persist())e.favorite=old;render();
-            });star.setContentDescription(e.favorite?"Remover dos favoritos":"Adicionar aos favoritos");add(row,star);
-            Button more=button("···",()->entryMenu(e));more.setContentDescription("Gerenciar "+e.name);add(row,more);catalog.addView(row,line);
+        if(rows.isEmpty()){catalog.addView(text("Nenhum título nesta categoria.",16,MUTED,false));return;}
+        if(filter.equals("Séries")){
+            SeriesCore.Catalog grouped=index().seriesMatching(rows);
+            total.setText("Séries • "+grouped.series.size()+" grupos • "+rows.size()+" fontes");
+            List<SeriesCore.Series> collection=new ArrayList<>(grouped.series);
+            if(catalogFavoritesFirst)Collections.sort(collection,(a,b)->Boolean.compare(!a.hasFavorite(),!b.hasFavorite()));
+            int shown=Math.min(collection.size(),visibleLimit);
+            for(int i=0;i<shown;i++){
+                SeriesCore.Series series=collection.get(i);
+                Button group=button(series.title+" • "+series.seasons.size()+" temp. • "+series.episodes.size()+" ep."+(series.group.isEmpty()?"":" • "+series.group),()->openSeries(series.key));
+                group.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);group.setMaxLines(2);catalog.addView(group,new LinearLayout.LayoutParams(-1,-2));
+            }
+            int remaining=Math.max(0,visibleLimit-shown);int other=Math.min(remaining,grouped.ungrouped.size());
+            for(int i=0;i<other;i++)appendEntryRow(grouped.ungrouped.get(i));
+            if(shown<collection.size()||other<grouped.ungrouped.size())add(catalog,button("Mostrar mais",()->{visibleLimit+=80;render();}));
+            return;
         }
+        appendRows(rows,visibleLimit);
+    }
+    private void appendRows(List<LibraryCore.Entry> rows,int limit){
+        int until=Math.min(rows.size(),limit);for(int i=0;i<until;i++)appendEntryRow(rows.get(i));
         if(rows.size()>until)add(catalog,button("Mostrar mais",()->{visibleLimit+=80;render();}));
+    }
+    private void appendEntryRow(LibraryCore.Entry e){
+        LinearLayout row=horizontal();row.setPadding(px(3),px(3),px(3),px(3));
+        LinearLayout.LayoutParams line=new LinearLayout.LayoutParams(-1,-2);line.bottomMargin=px(5);row.setBackground(shape(0xff111c29,0,0));
+        boolean details="Filmes".equals(e.category)||"Séries".equals(e.category);
+        Button play=button((details?"":e.position>0?"▶ Continuar: ":"▶ ")+e.name+(LibraryCore.cleartext(e.url)?" • HTTP":""),()->openEntry(e));
+        play.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);play.setSingleLine(true);play.setEllipsize(TextUtils.TruncateAt.END);
+        if(LibraryCore.live(e)){
+            LinearLayout info=new LinearLayout(this);info.setOrientation(LinearLayout.VERTICAL);info.addView(play,new LinearLayout.LayoutParams(-1,-2));
+            TextView schedule=text(guideSummary(e,System.currentTimeMillis()),12,MUTED,false);schedule.setPadding(px(8),px(4),px(8),px(3));schedule.setMaxLines(3);schedule.setEllipsize(TextUtils.TruncateAt.END);info.addView(schedule);
+            guideLabels.put(schedule,e);row.addView(info,new LinearLayout.LayoutParams(0,-2,1));
+        }else row.addView(play,new LinearLayout.LayoutParams(0,-2,1));
+        Button star=button(e.favorite?"★":"☆",()->toggleFavorite(e));star.setContentDescription(e.favorite?"Remover dos favoritos":"Adicionar aos favoritos");add(row,star);
+        Button more=button("···",()->entryMenu(e));more.setContentDescription("Gerenciar "+e.name);add(row,more);catalog.addView(row,line);
     }
     private void renderAgenda(){
         long now=System.currentTimeMillis();
@@ -584,7 +689,7 @@ public class MainActivity extends Activity {
             else if(LibraryCore.live(e)&&n==1){programmeDialog(e);}
             else if(LibraryCore.live(e)&&n==2){channelIdDialog(e);}
             else if(admin())new AlertDialog.Builder(this).setMessage("Remover esta fonte e seu progresso local?").setNegativeButton("Cancelar",null)
-                .setPositiveButton("Remover",(x,y)->{if(current==e)stop(true);int i=entries.indexOf(e);if(i<0)return;entries.remove(i);if(!persist())entries.add(i,e);render();}).show();
+                .setPositiveButton("Remover",(x,y)->{if(current==e)stop(true);int i=entries.indexOf(e);if(i<0)return;entries.remove(i);if(!persist())entries.add(i,e);invalidateCatalog();render();}).show();
         }).show();
     }
     private EditText field(String hint,boolean secret){
@@ -768,7 +873,7 @@ public class MainActivity extends Activity {
                 LibraryCore.Plan again=LibraryCore.plan(entries,rows);if(entries.size()+again.fresh.size()>LibraryCore.MAX_ITEMS||!admin())return;
                 int old=entries.size();entries.addAll(again.fresh);
                 if(!persist()){entries.subList(old,entries.size()).clear();return;}
-                filter="Todos";render();message(again.fresh.size()+" fontes adicionadas.");
+                invalidateCatalog();select("Todos");message(again.fresh.size()+" fontes adicionadas.");
             }).show();
     }
     private void choose(LibraryCore.Entry e){choose(e,e.position);}
@@ -780,7 +885,7 @@ public class MainActivity extends Activity {
     }
     private void createPlayer(boolean allowHttp,boolean qa){
         allowHttpForCurrent=allowHttp;qaMode=qa;
-        DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setUserAgent("UltraTV-Android/0.70")
+        DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setUserAgent("UltraTV-Android/0.72")
             .setAllowCrossProtocolRedirects(false).setConnectTimeoutMs(10000).setReadTimeoutMs(15000);
         DefaultDataSource.Factory regular=new DefaultDataSource.Factory(this,http);
         ResolvingDataSource.Factory secure=new ResolvingDataSource.Factory(regular,spec->{
@@ -896,6 +1001,6 @@ public class MainActivity extends Activity {
     boolean qaHasError(){return player!=null&&player.getPlayerError()!=null;}
     @Override protected void onStart(){super.onStart();foreground=true;refreshGuideLabels();}
     @Override protected void onStop(){foreground=false;if(player!=null){remember(true);player.pause();}super.onStop();}
-    @Override public void onBackPressed(){if(fullscreen){toggleFullscreen();return;}if(player!=null){stop(true);return;}super.onBackPressed();}
+    @Override public void onBackPressed(){if(fullscreen){toggleFullscreen();return;}if(player!=null){stop(true);return;}if(selectedTitle!=null||selectedSeries!=null){backCatalog();return;}super.onBackPressed();}
     @Override protected void onDestroy(){clearBackupPass();handler.removeCallbacksAndMessages(null);stop(false);worker.shutdownNow();super.onDestroy();}
 }
