@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   compile:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -31,7 +31,7 @@ jobs:
           command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
           bash scripts/generate-media.sh
           for f in qa.mp4 hls/low.m3u8 hls/high.m3u8 dash/manifest.mpd; do
-            ffmpeg -v error -i "app/src/main/assets/media/$f" -f null -
+            (cd "app/src/main/assets/media/$(dirname "$f")" && ffmpeg -v error -i "$(basename "$f")" -f null -)
           done
       - name: Compilar APK e APK de instrumentação
         run: gradle --no-daemon --stacktrace :app:assembleDebug :app:assembleDebugAndroidTest
@@ -67,4 +67,3 @@ jobs:
             app/build/outputs/androidTest-results/connected/
           if-no-files-found: ignore
           retention-days: 7
-
