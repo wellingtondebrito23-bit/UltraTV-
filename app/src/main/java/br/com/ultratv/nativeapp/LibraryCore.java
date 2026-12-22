@@ -112,6 +112,11 @@ public final class LibraryCore {
         }
         return out;
     }
+    // Periodic persistence is throttled; lifecycle/explicit stop forces the last meaningful position.
+    public static boolean shouldSavePosition(long position,long duration,long lastSaved,boolean force){
+        if(position<1000||duration<=0||position>=duration-1000||position==lastSaved)return false;
+        return force||lastSaved<0&&position>=5000||lastSaved>=0&&Math.abs(position-lastSaved)>=5000;
+    }
     public static Entry featured(List<Entry> entries){
         Entry candidate=null;
         for(Entry e:entries){if(!permitted(e.url,false))continue;if(candidate==null||e.position>0&&candidate.position<=0)candidate=e;}

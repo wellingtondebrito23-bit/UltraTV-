@@ -41,6 +41,21 @@ public class PlaybackTest {
             });
         }
     }
+    @Test public void fullscreenReturnsToNavigation(){
+        try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+            scenario.onActivity(a->{
+                android.view.View root=a.getWindow().getDecorView();
+                android.widget.Button home=button(root,"Início");
+                assertNotNull(home);home.performClick();
+                a.startQa(0);
+                android.widget.Button full=button(root,"Tela cheia");
+                assertNotNull(full);full.performClick();assertFalse(home.isShown());
+                a.onBackPressed();assertTrue(home.isShown());assertTrue(home.isSelected());
+                android.widget.Button stop=button(root,"Parar");assertNotNull(stop);stop.performClick();
+                assertTrue(home.isShown());assertTrue(home.isSelected());assertFalse(full.isShown());
+            });
+        }
+    }
     @Test public void decodeMp4(){decodeAndAdvance(0);}
     @Test public void decodeHls(){decodeAndAdvance(1);}
     @Test public void decodeDash(){decodeAndAdvance(2);}

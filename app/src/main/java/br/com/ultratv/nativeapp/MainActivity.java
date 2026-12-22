@@ -113,11 +113,16 @@ public class MainActivity extends Activity {
         for(String c:categories)add(filters,button(c,()->select(c)));
         total=text("",14,MUTED,false);root.addView(total);
         libraryScroll=new ScrollView(this);catalog=new LinearLayout(this);catalog.setOrientation(LinearLayout.VERTICAL);libraryScroll.addView(catalog);root.addView(libraryScroll,new LinearLayout.LayoutParams(-1,0,1));
-        for(int i=0;i<navLabels.length;i++){final String target=navTargets[i];Button b=button(navLabels[i],()->select(target));b.setTag(target);
+        for(int i=0;i<navLabels.length;i++){final String target=navTargets[i];Button b=button(navLabels[i],()->select(target));b.setTag(target);b.setId(View.generateViewId());
             if(isTv)primaryNav.addView(b,new LinearLayout.LayoutParams(-1,px(60)));
             else{b.setPadding(px(2),px(4),px(2),px(4));b.setTextSize(12);b.setMinimumWidth(0);b.setMinWidth(0);b.setSingleLine(false);primaryNav.addView(b,new LinearLayout.LayoutParams(0,px(58),1));}}
         if(!isTv)outer.addView(primaryNav,new LinearLayout.LayoutParams(-1,-2));
-        render();if(isTv)primaryNav.getChildAt(0).requestFocus();resizePlayer();
+        if(isTv){for(int i=0;i<primaryNav.getChildCount();i++){
+            View item=primaryNav.getChildAt(i);
+            item.setNextFocusUpId(primaryNav.getChildAt(Math.max(0,i-1)).getId());
+            item.setNextFocusDownId(primaryNav.getChildAt(Math.min(primaryNav.getChildCount()-1,i+1)).getId());
+        }}
+        render();if(isTv)focusPrimary();resizePlayer();
     }
     private void resizePlayer(){
         if(video==null||fullscreen)return;
@@ -146,6 +151,13 @@ public class MainActivity extends Activity {
     }
     private void select(String target){
         filter=target;visibleLimit=80;search.setText("");handler.removeCallbacks(refreshCatalog);search.clearFocus();render();libraryScroll.scrollTo(0,0);
+    }
+    private void focusPrimary(){
+        if(primaryNav==null||primaryNav.getVisibility()!=View.VISIBLE)return;
+        for(int i=0;i<primaryNav.getChildCount();i++){
+            View v=primaryNav.getChildAt(i);if(filter.equals(v.getTag())){v.requestFocus();return;}
+        }
+        if(primaryNav.getChildCount()>0)primaryNav.getChildAt(0).requestFocus();
     }
     private final Runnable refreshCatalog=()->render();
     private void renderHome(){
@@ -317,19 +329,19 @@ public class MainActivity extends Activity {
         if("dash".equals(kind))item.setMimeType(MimeTypes.APPLICATION_MPD);
         player.setMediaItem(item.build(),startPosition);player.prepare();player.play();video.requestFocus();
     }
-    private void remember(){
+    private void remember(boolean force){
         if(qaMode||player==null||current==null||!activeStarted||!entries.contains(current)||player.isCurrentMediaItemLive()||player.getPlaybackState()==Player.STATE_ENDED||endedHandled)return;
         long t=player.getCurrentPosition(),duration=player.getDuration();
-        if(t<1000||duration<=0||duration==C.TIME_UNSET||t>=duration-1000||Math.abs(t-lastSaved)<5000)return;
+        if(!LibraryCore.shouldSavePosition(t,duration,lastSaved,force))return;
         if(!("Filmes".equals(current.category)||"Séries".equals(current.category)))return;
         long previous=current.position;current.position=t;if(persist())lastSaved=t;else current.position=previous;
     }
     private void stop(boolean refresh){
-        remember();if(fullscreen)toggleFullscreen();generation++;retryScheduled=false;waitingNetwork=false;
+        remember(true);if(fullscreen)toggleFullscreen();generation++;retryScheduled=false;waitingNetwork=false;
         if(player!=null){ExoPlayer old=player;player=null;video.setPlayer(null);old.release();}
         current=null;qaMode=false;allowHttpForCurrent=false;activeStarted=false;frameRendered=false;
         if(playerBox!=null)playerBox.setVisibility(View.GONE);
-        if(refresh){render();message("Reprodução encerrada.");filters.getChildAt(0).requestFocus();}
+        if(refresh){render();message("Reprodução encerrada.");focusPrimary();}
     }
     private boolean online(){
         try{ConnectivityManager cm=(ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);NetworkCapabilities caps=cm.getNetworkCapabilities(cm.getActiveNetwork());return caps!=null&&caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);}
@@ -351,7 +363,7 @@ public class MainActivity extends Activity {
     private void manualReconnect(){if(player!=null){generation++;retryScheduled=false;retry=0;waitingNetwork=false;player.prepare();player.play();stallSince=SystemClock.elapsedRealtime();}}
     private final Runnable heartbeat=new Runnable(){@Override public void run(){
         if(player!=null&&foreground){
-            remember();long now=SystemClock.elapsedRealtime(),pos=player.getCurrentPosition();
+            remember(false);long now=SystemClock.elapsedRealtime(),pos=player.getCurrentPosition();
             if(waitingNetwork&&online()&&player.getPlayWhenReady())scheduleRetry();
             if(player.isPlaying()&&Math.abs(lastProgress-pos)>100){lastProgress=pos;if(healthySince==0)healthySince=now;if(now-healthySince>30000)retry=0;stallSince=now;}
             else if(player.getPlayWhenReady()&&player.getPlaybackState()==Player.STATE_BUFFERING&&now-stallSince>12000){healthySince=0;scheduleRetry();stallSince=now;}
@@ -390,7 +402,7 @@ public class MainActivity extends Activity {
     boolean qaHasFrame(){return frameRendered&&player!=null&&player.getCurrentPosition()>250;}
     boolean qaHasError(){return player!=null&&player.getPlayerError()!=null;}
     @Override protected void onStart(){super.onStart();foreground=true;}
-    @Override protected void onStop(){foreground=false;if(player!=null){remember();player.pause();}super.onStop();}
+    @Override protected void onStop(){foreground=false;if(player!=null){remember(true);player.pause();}super.onStop();}
     @Override public void onBackPressed(){if(fullscreen){toggleFullscreen();return;}if(player!=null){stop(true);return;}super.onBackPressed();}
     @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);stop(false);worker.shutdownNow();super.onDestroy();}
 }

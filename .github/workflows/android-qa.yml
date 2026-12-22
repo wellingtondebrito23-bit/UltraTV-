@@ -5,6 +5,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 jobs:
   compile:
     runs-on: ubuntu-24.04
@@ -25,14 +26,54 @@ jobs:
       - name: SDK 35
         run: |
           sdkmanager "platforms;android-35" "build-tools;35.0.0"
-      - name: Core + mídia sintética
+      - name: Testar núcleo
+        run: bash scripts/test-core.sh
+      - name: Restaurar cache de mídia sintética verificada
+        id: fixtures
+        uses: actions/cache/restore@v4
+        with:
+          path: app/src/main/assets/media
+          key: ultratv-qa-063-fixture-${{ hashFiles('scripts/restore-media.py') }}
+      - name: Obter fixture da compilação 0.63 aprovada
+        if: steps.fixtures.outputs.cache-hit != 'true'
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/download-artifact@v4
+        with:
+          name: UltraTV-0.63-alpha-debug
+          run-id: 51109760767
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/ultratv-063
+      - name: Preparar mídia de QA
+        id: media
+        timeout-minutes: 6
         run: |
-          bash scripts/test-core.sh
-          command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
-          bash scripts/generate-media.sh
-          for f in qa.mp4 hls/low.m3u8 hls/high.m3u8 dash/manifest.mpd; do
-            (cd "app/src/main/assets/media/$(dirname "$f")" && ffmpeg -v error -i "$(basename "$f")" -f null -)
-          done
+          set -euo pipefail
+          if python3 scripts/restore-media.py --check; then
+            echo "verified=true" >> "$GITHUB_OUTPUT"
+          elif [ -f "${RUNNER_TEMP}/ultratv-063/debug/app-debug.apk" ] && python3 scripts/restore-media.py --apk "${RUNNER_TEMP}/ultratv-063/debug/app-debug.apk"; then
+            echo "verified=true" >> "$GITHUB_OUTPUT"
+          else
+            # Only fall back to generation if the pinned original has expired or cannot be retrieved.
+            # Bound network operations so the whole build can never stall on apt.
+            if ! command -v ffmpeg >/dev/null; then
+              sudo timeout 90s apt-get -o Acquire::Retries=0 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 update
+              sudo timeout 120s apt-get -o Acquire::Retries=0 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 install -y --no-install-recommends ffmpeg
+            fi
+            rm -rf app/src/main/assets/media
+            timeout 60s bash scripts/generate-media.sh
+            for f in qa.mp4 hls/low.m3u8 hls/high.m3u8 dash/manifest.mpd; do
+              (cd "app/src/main/assets/media/$(dirname "$f")" && timeout 25s ffmpeg -nostdin -v error -i "$(basename "$f")" -f null -)
+            done
+            echo "verified=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Guardar somente o fixture conferido
+        if: steps.fixtures.outputs.cache-hit != 'true' && steps.media.outputs.verified == 'true'
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: app/src/main/assets/media
+          key: ultratv-qa-063-fixture-${{ hashFiles('scripts/restore-media.py') }}
       - name: Compilar APK e APK de instrumentação
         run: |
           set -o pipefail

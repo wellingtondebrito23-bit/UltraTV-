@@ -38,6 +38,12 @@ public class LibraryCoreTest {
         check(LibraryCore.nextEpisode(a,Arrays.asList(a,c))==null,"Não mistura fontes de outros lotes");
         check(LibraryCore.featured(Arrays.asList(parsed.get(1),a,old))==old,"Destaque prioriza retomada HTTPS, exclui HTTP");
         check(LibraryCore.featured(Collections.singletonList(parsed.get(1)))==null,"Sem destaque de fonte HTTP");
+        check(LibraryCore.shouldSavePosition(2000,20000,-1,true),"Parar cedo salva retomada");
+        check(!LibraryCore.shouldSavePosition(2000,20000,-1,false),"Heartbeat não escreve prematuramente");
+        check(LibraryCore.shouldSavePosition(8000,20000,2500,false),"Heartbeat salva intervalo significativo");
+        check(!LibraryCore.shouldSavePosition(8000,20000,8000,true),"Evita gravação duplicada no ciclo de vida");
+        check(!LibraryCore.shouldSavePosition(19900,20000,8000,true),"Não retoma conteúdo praticamente concluído");
+        check(!LibraryCore.shouldSavePosition(2000,-1,-1,true),"Duração desconhecida não salva retomada");
         System.out.println("TOTAL "+checks+" testes aprovados.");
     }
 }
