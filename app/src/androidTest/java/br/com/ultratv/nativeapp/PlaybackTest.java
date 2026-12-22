@@ -141,8 +141,12 @@ public class PlaybackTest {
                 scenario.onActivity(a->{if(a.isInPictureInPictureMode()){entered.set(true);position.set(a.qaPosition());}});SystemClock.sleep(100);
             }
             assertTrue("Sistema não entrou em PiP",entered.get());
-            SystemClock.sleep(500);
-            scenario.onActivity(a->{assertTrue(a.isInPictureInPictureMode());assertTrue("Reprodução parou em PiP",a.qaPosition()!=position.get()&&a.qaPosition()>=0);assertFalse(button(a.getWindow().getDecorView(),"Início").isShown());});
+            AtomicBoolean playing=new AtomicBoolean(false),hidden=new AtomicBoolean(false);
+            deadline=SystemClock.elapsedRealtime()+8000;
+            while(SystemClock.elapsedRealtime()<deadline&&!(playing.get()&&hidden.get())){
+                scenario.onActivity(a->{playing.set(a.isInPictureInPictureMode()&&a.qaPosition()!=position.get()&&a.qaPosition()>=0);hidden.set(a.isInPictureInPictureMode()&&!button(a.getWindow().getDecorView(),"Início").isShown());});SystemClock.sleep(100);
+            }
+            assertTrue("Reprodução parou em PiP",playing.get());assertTrue("Navegação permaneceu visível em PiP",hidden.get());
             System.out.println("PIP_ENTRY_AND_PLAYBACK_PASS");
         }
     }
@@ -184,6 +188,20 @@ public class PlaybackTest {
                 button(root,"Parar").performClick();assertTrue(button(root,"Início").isShown());
             });
         }
+    }
+    @Test public void largePlaylistReadOnAndroid() throws Exception {
+        android.content.Context ctx=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getTargetContext();
+        java.io.File f=java.io.File.createTempFile("ultra-qa-",".m3u",ctx.getCacheDir());
+        try{
+            SecureLibrary library=new SecureLibrary(ctx);java.util.List<LibraryCore.Entry> before=library.read();
+            String m3u="#EXTM3U\n#EXT-X-SESSION-DATA:DATA-ID=\"qa\",VALUE=\"fixture\"\n#EXTINF:-1 tvg-id=\"qa\" group-title=\"TV ao vivo\",Notícias Sintéticas\nhttps://example.test/qa-one.m3u8\n#EXTINF:-1 group-title=\"TV ao vivo\",Notícias HTTP\nhttp://example.test/qa-two.m3u8\n";
+            try(java.io.OutputStream out=new java.io.FileOutputStream(f)){out.write(m3u.getBytes(java.nio.charset.StandardCharsets.UTF_8));}
+            LargePlaylistCore.Result r;
+            try(java.io.InputStream in=ctx.getContentResolver().openInputStream(android.net.Uri.fromFile(f))){r=LargePlaylistCore.scan(in,"TV ao vivo","noticias",false,1000,java.util.Collections.emptyList());}
+            assertEquals(2,r.total);assertEquals(1,r.http);assertEquals(1,r.https);assertEquals(1,r.rows.size());assertTrue(LibraryCore.permitted(r.rows.get(0).url,false));
+            java.util.List<LibraryCore.Entry> after=library.read();assertEquals(before.size(),after.size());
+            for(int k=0;k<before.size();k++)assertEquals(before.get(k).url,after.get(k).url);
+        }finally{f.delete();}
     }
     @Test public void multiviewConcurrentSynthetic(){
         android.content.Context ctx=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getTargetContext();

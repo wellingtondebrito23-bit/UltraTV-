@@ -29,7 +29,7 @@ import java.util.concurrent.*;
 @UnstableApi
 public class MainActivity extends Activity {
     private static final int BG=0xff080e18, CARD=0xff172638, TEXT=0xfff1f7fb, MUTED=0xffa4b8ca, ACCENT=0xff66e0d1;
-    private static final int PICK=71,BACKUP_EXPORT=72,BACKUP_IMPORT=73,GUIDE_PICK=74;
+    private static final int PICK=71,BACKUP_EXPORT=72,BACKUP_IMPORT=73,GUIDE_PICK=74,LARGE_PICK=75;
     private char[] pendingBackupPass;
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
@@ -38,6 +38,7 @@ public class MainActivity extends Activity {
     private ProfileCore.State profileState=ProfileCore.initial();
     private boolean profilesReadable=true,switchingProfile=false;
     private String pendingPickerProfile=null;
+    private String largeCategory=null,largeQuery=null;private boolean largeAllowHttp=false;
     private TextView profileName;
     private GuideCore.Guide guide=GuideCore.empty();
     private final Map<TextView,LibraryCore.Entry> guideLabels=new LinkedHashMap<>();
@@ -191,7 +192,9 @@ public class MainActivity extends Activity {
             android.graphics.Rect source=new android.graphics.Rect();video.getGlobalVisibleRect(source);
             PictureInPictureParams.Builder params=new PictureInPictureParams.Builder().setAspectRatio(new android.util.Rational(16,9));
             if(!source.isEmpty())params.setSourceRectHint(source);
-            if(!enterPictureInPictureMode(params.build()))message("O aparelho não liberou a janela flutuante.");
+            if(enterPictureInPictureMode(params.build())){
+                primaryNav.setVisibility(View.GONE);
+            }else message("O aparelho não liberou a janela flutuante.");
         }catch(IllegalStateException|IllegalArgumentException|SecurityException ex){message("Janela flutuante indisponível neste aparelho.");}
     }
     @Override public void onPictureInPictureModeChanged(boolean inPip,Configuration c){
@@ -465,9 +468,9 @@ public class MainActivity extends Activity {
         if(switchingProfile||busy){message("Conclua a operação em andamento.");return;}
         if(!profilesReadable){message("Perfis indisponíveis. Os registros não foram alterados.");return;}
         if(profileState.restricted()){profileMenu();return;}
-        String[] actions={"Adicionar fonte","Importar M3U","Lista HTTPS","Continuar assistindo","Exportar backup cifrado","Restaurar backup cifrado","Guia eletrônico de programação","Perfis e controle familiar","Testes do aparelho"};
+        String[] actions={"Adicionar fonte","Importar M3U","Lista HTTPS","Continuar assistindo","Exportar backup cifrado","Restaurar backup cifrado","Guia eletrônico de programação","Perfis e controle familiar","Testes do aparelho","Importar lista extensa"};
         new AlertDialog.Builder(this).setTitle("Configurações").setItems(actions,(d,n)->{
-            switch(n){case 0:addDialog();break;case 1:openFile();break;case 2:remoteDialog();break;case 3:select("Continuar");break;case 4:backupDialog(true);break;case 5:backupDialog(false);break;case 6:guideDialog();break;case 7:profileMenu();break;case 8:qaDialog();break;}
+            switch(n){case 0:addDialog();break;case 1:openFile();break;case 2:remoteDialog();break;case 3:select("Continuar");break;case 4:backupDialog(true);break;case 5:backupDialog(false);break;case 6:guideDialog();break;case 7:profileMenu();break;case 8:qaDialog();break;case 9:largeDialog();break;}
         }).setNegativeButton("Fechar",null).show();
     }
     private void select(String target){
@@ -679,9 +682,15 @@ public class MainActivity extends Activity {
     @Override protected void onActivityResult(int req,int result,Intent data){
         super.onActivityResult(req,result,data);
         if(req==BACKUP_EXPORT||req==BACKUP_IMPORT){handleBackup(req,result,data);return;}
-        if(req==PICK||req==GUIDE_PICK){
+        if(req==PICK||req==GUIDE_PICK||req==LARGE_PICK){
             String owner=pendingPickerProfile;pendingPickerProfile=null;
             if(!profileState.active.equals(owner)){if(result==RESULT_OK)message("Importação cancelada: reabra no perfil atual.");return;}
+        }
+        if(req==LARGE_PICK){
+            String cat=largeCategory,query=largeQuery;boolean allow=largeAllowHttp;
+            largeCategory=null;largeQuery=null;largeAllowHttp=false;
+            if(result==RESULT_OK&&data!=null&&data.getData()!=null&&admin()&&!busy&&cat!=null)scanLarge(data.getData(),cat,query,allow);
+            return;
         }
         if(req==GUIDE_PICK){
             if(result==RESULT_OK&&data!=null&&data.getData()!=null&&!busy){
@@ -691,6 +700,40 @@ public class MainActivity extends Activity {
         if(req==PICK&&result==RESULT_OK&&data!=null&&data.getData()!=null&&admin()&&!busy){
             Uri uri=data.getData();importAsync(()->{try(InputStream in=getContentResolver().openInputStream(uri)){return LibraryCore.parse(readBounded(in),null);}});
         }
+    }
+    private void largeDialog(){
+        if(!admin()||busy)return;
+        if(entries.size()>=LibraryCore.MAX_ITEMS){message("Biblioteca cheia. Remova fontes que não usa.");return;}
+        LinearLayout l=dialogBody();l.addView(text("Selecione uma categoria ou pesquise nomes. Até 1.000 fontes por lote, em arquivos M3U de até 200 MB.",14,MUTED,false));
+        String[] groups={"Todos","TV ao vivo","Filmes","Séries","Esportes","Infantil","Rádios","A revisar"};
+        Spinner category=new Spinner(this);category.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,groups));l.addView(category);
+        EditText query=field("Nome ou grupo (opcional)",false);l.addView(query);
+        CheckBox http=new CheckBox(this);http.setText("Incluir HTTP autorizado (sem criptografia)");http.setTextColor(TEXT);http.setChecked(false);l.addView(http);
+        AlertDialog dlg=new AlertDialog.Builder(this).setTitle("Importar lista extensa").setView(l).setNegativeButton("Cancelar",null).setPositiveButton("Escolher arquivo",null).create();
+        dlg.setOnShowListener(d->dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            String chosen=groups[category.getSelectedItemPosition()],q=query.getText().toString().trim();
+            if(chosen.equals("Todos")&&q.isEmpty()){query.setError("Informe um nome/grupo ou uma categoria.");return;}
+            if(!admin()||busy)return;
+            largeCategory=chosen;largeQuery=q;largeAllowHttp=http.isChecked();pendingPickerProfile=profileState.active;
+            try{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("*/*");startActivityForResult(i,LARGE_PICK);dlg.dismiss();}
+            catch(ActivityNotFoundException|SecurityException ex){pendingPickerProfile=null;largeCategory=null;largeQuery=null;largeAllowHttp=false;message("Seletor de arquivos indisponível nesta TV.");}
+        }));dlg.show();
+    }
+    private void scanLarge(Uri uri,String category,String query,boolean allow){
+        int limit=Math.min(LargePlaylistCore.MAX_BATCH,LibraryCore.MAX_ITEMS-entries.size());if(limit<=0){message("Biblioteca cheia.");return;}
+        List<LibraryCore.Entry> snapshot=new ArrayList<>(entries);String profile=profileState.active;busy=true;message("Lendo e filtrando o arquivo… nenhuma transmissão será acessada.");
+        worker.submit(()->{
+            try{
+                LargePlaylistCore.Result result;
+                try(InputStream in=getContentResolver().openInputStream(uri)){result=LargePlaylistCore.scan(in,category,query,allow,limit,snapshot);}
+                runOnUiThread(()->{
+                    busy=false;if(isDestroyed()||isFinishing()||!foreground||!profile.equals(profileState.active)||!admin())return;
+                    String report="Registros lidos: "+result.total+"\nHTTPS: "+result.https+" • HTTP: "+result.http+" • Inválidos: "+result.invalid+"\nCorrespondências: "+result.matched+" • Duplicatas encontradas: "+result.duplicates+"\nFora do lote: "+result.omitted+"\nNovas fontes selecionadas: "+result.rows.size();
+                    AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle("Resultado da leitura local").setMessage(report+(allow?"\nHTTP exige confirmação antes de cada reprodução.":"\nFontes HTTP não foram selecionadas.")).setNegativeButton("Fechar",null);
+                    if(!result.rows.isEmpty())dialog.setPositiveButton("Revisar lote",(d,n)->{if(profile.equals(profileState.active)&&admin())review(result.rows);});dialog.show();
+                });
+            }catch(Exception e){runOnUiThread(()->{busy=false;if(!isDestroyed())message("Não foi possível ler a lista extensa. Confira o formato M3U UTF-8, os limites e o arquivo; nenhuma fonte foi alterada.");});}
+        });
     }
     private void remoteDialog(){
         if(!admin()||busy)return;

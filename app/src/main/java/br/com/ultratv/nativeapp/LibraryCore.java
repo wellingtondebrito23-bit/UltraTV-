@@ -66,13 +66,15 @@ public final class LibraryCore {
         for(int i=0;i<line.length();i++){char c=line.charAt(i);if(c=='"')quoted=!quoted;else if(c==','&&!quoted)return line.substring(i+1).trim();}
         return "";
     }
+    // SESSION-DATA may occur in an ordinary M3U catalog; real segment/variant directives still identify HLS.
+    static boolean hlsDirective(String line){return line.startsWith("#EXT-X-")&&!line.startsWith("#EXT-X-SESSION-DATA:");}
     public static List<Entry> parse(String text, String base) {
         if(text==null || text.length()>MAX_BYTES) throw new IllegalArgumentException("Lista excede o limite de 10 MB.");
         String[] lines=text.replaceFirst("^\\uFEFF","").split("\\r?\\n",-1);
         int begin=0;while(begin<lines.length&&lines[begin].trim().isEmpty())begin++;
         if(begin==lines.length||!lines[begin].trim().matches("(?i)#EXTM3U(?:\\s.*)?"))
             throw new IllegalArgumentException("Lista M3U inválida.");
-        for(String line:lines)if(line.trim().startsWith("#EXT-X-")){
+        for(String line:lines)if(hlsDirective(line.trim())){
             String safe=source(base,null);
             if(safe==null||cleartext(safe))throw new IllegalArgumentException("Manifesto HLS: informe o endereço HTTPS, não seus segmentos.");
             return Collections.singletonList(new Entry("Transmissão HLS",safe,"","A revisar","hls",UUID.randomUUID().toString()));
