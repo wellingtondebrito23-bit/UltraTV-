@@ -1,0 +1,350 @@
+package br.com.ultratv.nativeapp;
+
+import android.app.*;
+import android.content.*;
+import android.content.res.Configuration;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.StateListDrawable;
+import android.net.Uri;
+import android.net.ConnectivityManager;
+import android.net.NetworkCapabilities;
+import android.os.*;
+import android.text.*;
+import android.view.*;
+import android.widget.*;
+import androidx.media3.common.*;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.datasource.*;
+import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
+import androidx.media3.ui.PlayerView;
+import java.io.*;
+import java.net.*;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import java.util.concurrent.*;
+
+@UnstableApi
+public class MainActivity extends Activity {
+    private static final int BG=0xff080e18, CARD=0xff172638, TEXT=0xfff1f7fb, MUTED=0xffa4b8ca, ACCENT=0xff66e0d1;
+    private static final int PICK=71;
+    private final Handler handler=new Handler(Looper.getMainLooper());
+    private final ExecutorService worker=Executors.newSingleThreadExecutor();
+    private final ArrayList<LibraryCore.Entry> entries=new ArrayList<>();
+    private SecureLibrary store;
+    private boolean writable=true, busy=false, isTv=false, activeStarted=false, frameRendered=false, endedHandled=false;
+    private volatile boolean allowHttpForCurrent=false, qaMode=false;
+    private int retry=0, generation=0, visibleLimit=80;
+    private long startPosition=0, lastSaved=-1, lastProgress=0, stallSince=0, healthySince=0;
+    private boolean retryScheduled=false, waitingNetwork=false, foreground=false, fullscreen=false;
+    private String filter="Todos";
+    private LibraryCore.Entry current=null;
+    private ExoPlayer player;
+    private PlayerView video;
+    private LinearLayout root, catalog, playerBox, filters;
+    private ScrollView libraryScroll;
+    private TextView title,status,total;
+    private EditText search;
+    private final String[] categories={"Todos","TV ao vivo","Filmes","Séries","Esportes","Infantil","Rádios","A revisar","Favoritos","Continuar"};
+
+    @Override public void onCreate(Bundle saved){
+        super.onCreate(saved);
+        isTv=(getResources().getConfiguration().uiMode&Configuration.UI_MODE_TYPE_MASK)==Configuration.UI_MODE_TYPE_TELEVISION;
+        store=new SecureLibrary(this);
+        try{entries.addAll(store.read());}catch(Exception ex){writable=false;}
+        buildUi();
+        if(!writable)message("Biblioteca cifrada indisponível. Alterações bloqueadas para preservar seus dados.");
+        handler.postDelayed(heartbeat,2000);
+    }
+
+    private float dp(float n){return n*getResources().getDisplayMetrics().density;}
+    private int px(float n){return Math.round(dp(n));}
+    private GradientDrawable shape(int color,int stroke,int width){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(11));if(width>0)d.setStroke(px(width),stroke);return d;}
+    private TextView text(String value,int size,int color,boolean bold){
+        TextView t=new TextView(this);t.setText(value);t.setTextColor(color);t.setTextSize(isTv?size+2:size);if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return t;
+    }
+    private Button button(String label,Runnable action){
+        Button b=new Button(this);b.setText(label);b.setTextColor(TEXT);b.setAllCaps(false);b.setTextSize(isTv?17:14);b.setMinHeight(px(isTv?54:46));
+        b.setPadding(px(12),px(6),px(12),px(6));b.setFocusable(true);
+        StateListDrawable states=new StateListDrawable();states.addState(new int[]{android.R.attr.state_focused},shape(CARD,ACCENT,3));
+        states.addState(new int[]{android.R.attr.state_pressed},shape(0xff284350,ACCENT,2));states.addState(new int[]{},shape(CARD,0xff334356,1));b.setBackground(states);
+        b.setOnClickListener(v->action.run());return b;
+    }
+    private void add(LinearLayout parent,View v){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,-2);p.setMargins(px(3),px(3),px(3),px(3));parent.addView(v,p);}
+    private LinearLayout horizontal(){LinearLayout v=new LinearLayout(this);v.setGravity(Gravity.CENTER_VERTICAL);v.setOrientation(LinearLayout.HORIZONTAL);return v;}
+    private LinearLayout scrollingRow(LinearLayout parent){
+        HorizontalScrollView s=new HorizontalScrollView(this);s.setHorizontalScrollBarEnabled(false);s.setFillViewport(false);LinearLayout row=horizontal();s.addView(row);parent.addView(s,new LinearLayout.LayoutParams(-1,-2));return row;
+    }
+    private void buildUi(){
+        root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(BG);
+        root.setPadding(px(10),px(8),px(10),px(8));setContentView(root);
+        root.setOnApplyWindowInsetsListener((v,insets)->{
+            v.setPadding(px(10)+insets.getSystemWindowInsetLeft(),px(8)+insets.getSystemWindowInsetTop(),px(10)+insets.getSystemWindowInsetRight(),px(8)+insets.getSystemWindowInsetBottom());return insets;
+        });
+        LinearLayout brand=horizontal();TextView logo=text("UltraTV",27,ACCENT,true);brand.addView(logo,new LinearLayout.LayoutParams(0,-2,1));add(brand,text("0.63 • Nativo",12,MUTED,false));root.addView(brand);
+        LinearLayout menu=scrollingRow(root);
+        Button importFile=button("Importar M3U",this::openFile);
+        add(menu,importFile);add(menu,button("Lista HTTPS",this::remoteDialog));add(menu,button("Adicionar fonte",this::addDialog));add(menu,button("Testes do aparelho",this::qaDialog));
+        playerBox=new LinearLayout(this);playerBox.setOrientation(LinearLayout.VERTICAL);playerBox.setVisibility(View.GONE);root.addView(playerBox,new LinearLayout.LayoutParams(-1,-2));
+        title=text("Reprodução",20,TEXT,true);playerBox.addView(title);
+        video=new PlayerView(this);video.setUseController(true);video.setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING);video.setBackgroundColor(Color.BLACK);
+        video.setFocusable(true);playerBox.addView(video,new LinearLayout.LayoutParams(-1,px(isTv?235:185)));
+        LinearLayout controls=scrollingRow(playerBox);
+        add(controls,button("Tela cheia",this::toggleFullscreen));
+        add(controls,button("Reconectar",this::manualReconnect));
+        add(controls,button("Qualidade",()->trackDialog(C.TRACK_TYPE_VIDEO,"Qualidade")));
+        add(controls,button("Áudio",()->trackDialog(C.TRACK_TYPE_AUDIO,"Áudio")));
+        add(controls,button("Legendas",()->trackDialog(C.TRACK_TYPE_TEXT,"Legendas")));
+        add(controls,button("Próximo episódio",this::nextEpisode));
+        add(controls,button("Parar",()->stop(true)));
+        status=text("Importe fontes autorizadas ou execute os testes internos.",13,MUTED,false);root.addView(status);
+        search=new EditText(this);search.setSingleLine(true);search.setTextColor(TEXT);search.setHintTextColor(MUTED);search.setHint("Buscar na biblioteca");search.setTextSize(isTv?19:15);search.setBackground(shape(CARD,0xff334356,1));search.setPadding(px(10),px(9),px(10),px(9));root.addView(search,new LinearLayout.LayoutParams(-1,-2));
+        search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int a,int c,int f){}public void onTextChanged(CharSequence s,int a,int b,int c){visibleLimit=80;handler.removeCallbacks(refreshCatalog);handler.postDelayed(refreshCatalog,150);}public void afterTextChanged(Editable e){}});
+        filters=scrollingRow(root);
+        for(String c:categories)add(filters,button(c,()->{filter=c;visibleLimit=80;render();}));
+        total=text("",14,MUTED,false);root.addView(total);
+        libraryScroll=new ScrollView(this);catalog=new LinearLayout(this);catalog.setOrientation(LinearLayout.VERTICAL);libraryScroll.addView(catalog);root.addView(libraryScroll,new LinearLayout.LayoutParams(-1,0,1));
+        render();importFile.requestFocus();resizePlayer();
+    }
+    private void resizePlayer(){
+        if(video==null||fullscreen)return;
+        int h=getResources().getConfiguration().screenHeightDp;
+        video.getLayoutParams().height=px(Math.max(120,Math.min(isTv?280:240,h/3)));video.requestLayout();
+    }
+    private void toggleFullscreen(){
+        if(player==null)return;
+        fullscreen=!fullscreen;
+        for(int i=0;i<root.getChildCount();i++){View v=root.getChildAt(i);if(v!=playerBox)v.setVisibility(fullscreen?View.GONE:View.VISIBLE);}
+        if(fullscreen){
+            playerBox.setLayoutParams(new LinearLayout.LayoutParams(-1,0,1));video.setLayoutParams(new LinearLayout.LayoutParams(-1,0,1));
+            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        }else{
+            playerBox.setLayoutParams(new LinearLayout.LayoutParams(-1,-2));video.setLayoutParams(new LinearLayout.LayoutParams(-1,px(185)));
+            getWindow().getDecorView().setSystemUiVisibility(0);resizePlayer();
+        }
+        video.requestFocus();
+    }
+    @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);resizePlayer();}
+    private final Runnable refreshCatalog=()->render();
+    private void render(){
+        if(catalog==null)return;
+        List<LibraryCore.Entry> rows=LibraryCore.search(entries,filter,search.getText().toString());
+        total.setText(filter+" • "+rows.size()+" fontes");
+        for(int i=0;i<filters.getChildCount();i++){View v=filters.getChildAt(i);if(v instanceof Button)bStyle((Button)v,((Button)v).getText().toString().equals(filter));}
+        catalog.removeAllViews();
+        if(rows.isEmpty()){TextView empty=text("Nenhum título nesta categoria.",16,MUTED,false);catalog.addView(empty);return;}
+        int until=Math.min(rows.size(),visibleLimit);
+        for(int i=0;i<until;i++){
+            LibraryCore.Entry e=rows.get(i);LinearLayout row=horizontal();row.setPadding(px(3),px(3),px(3),px(3));
+            LinearLayout.LayoutParams line=new LinearLayout.LayoutParams(-1,-2);line.bottomMargin=px(5);row.setBackground(shape(0xff111c29,0,0));
+            Button play=button((e.position>0?"▶ Continuar: ":"▶ ")+e.name+(LibraryCore.cleartext(e.url)?" • HTTP":""),()->choose(e));
+            play.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);play.setSingleLine(true);play.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            row.addView(play,new LinearLayout.LayoutParams(0,-2,1));add(row,button(e.favorite?"★":"☆",()->{
+                if(!writable)return;boolean old=e.favorite;e.favorite=!old;if(!persist())e.favorite=old;render();
+            }));add(row,button("···",()->entryMenu(e)));catalog.addView(row,line);
+        }
+        if(rows.size()>until)add(catalog,button("Mostrar mais",()->{visibleLimit+=80;render();}));
+    }
+    private void bStyle(Button b,boolean active){b.setTextColor(active?ACCENT:TEXT);}
+    private void message(String s){if(status!=null)status.setText(s);}
+    private boolean persist(){
+        if(!writable)return false;
+        try{store.write(entries);return true;}catch(Exception ex){message("Falha ao salvar. A cópia anterior foi preservada.");return false;}
+    }
+    private boolean admin(){if(!writable){message("Alterações bloqueadas: biblioteca indisponível.");return false;}return true;}
+    private void entryMenu(LibraryCore.Entry e){
+        new AlertDialog.Builder(this).setTitle(e.name).setItems(new String[]{"Reproduzir desde o início","Remover da biblioteca"},(d,n)->{
+            if(n==0){choose(e,0);}
+            else if(admin())new AlertDialog.Builder(this).setMessage("Remover esta fonte e seu progresso local?").setNegativeButton("Cancelar",null)
+                .setPositiveButton("Remover",(x,y)->{if(current==e)stop(true);int i=entries.indexOf(e);if(i<0)return;entries.remove(i);if(!persist())entries.add(i,e);render();}).show();
+        }).show();
+    }
+    private EditText field(String hint,boolean secret){
+        EditText e=new EditText(this);e.setSingleLine(true);e.setHint(hint);
+        if(secret)e.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        return e;
+    }
+    private LinearLayout dialogBody(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);l.setPadding(px(20),px(8),px(20),px(8));return l;}
+    private Spinner spinner(String[] values){Spinner s=new Spinner(this);ArrayAdapter<String> a=new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,values);s.setAdapter(a);return s;}
+    private void addDialog(){
+        if(!admin())return;
+        LinearLayout l=dialogBody();EditText name=field("Nome",false),url=field("Endereço HTTP ou HTTPS",true);
+        Spinner cat=spinner(new String[]{"TV ao vivo","Filmes","Séries","Esportes","Infantil","Rádios","A revisar"});
+        Spinner fmt=spinner(new String[]{"Automático","HLS","DASH","Arquivo"});l.addView(name);l.addView(url);l.addView(cat);l.addView(fmt);
+        AlertDialog dlg=new AlertDialog.Builder(this).setTitle("Adicionar fonte autorizada").setView(l).setNegativeButton("Cancelar",null).setPositiveButton("Revisar",null).create();
+        dlg.setOnShowListener(d->dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            String u=LibraryCore.source(url.getText().toString().trim(),null);
+            if(u==null){url.setError("Endereço inválido ou contém credenciais embutidas.");return;}
+            String chosen=new String[]{"auto","hls","dash","file"}[fmt.getSelectedItemPosition()];
+            String label=name.getText().toString().trim();if(label.isEmpty())label="Transmissão";
+            dlg.dismiss();review(Collections.singletonList(new LibraryCore.Entry(LibraryCore.truncate(label,200),u,"",(String)cat.getSelectedItem(),chosen,"")));
+        }));dlg.show();
+    }
+    private void openFile(){
+        if(!admin()||busy)return;
+        try{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("*/*");startActivityForResult(i,PICK);}
+        catch(ActivityNotFoundException ex){message("Seletor de arquivos indisponível nesta TV. Use lista HTTPS.");}
+    }
+    @Override protected void onActivityResult(int req,int result,Intent data){
+        super.onActivityResult(req,result,data);
+        if(req==PICK&&result==RESULT_OK&&data!=null&&data.getData()!=null&&admin()&&!busy){
+            Uri uri=data.getData();importAsync(()->{try(InputStream in=getContentResolver().openInputStream(uri)){return LibraryCore.parse(readBounded(in),null);}});
+        }
+    }
+    private void remoteDialog(){
+        if(!admin()||busy)return;
+        EditText url=field("https://…/lista.m3u",true);LinearLayout l=dialogBody();l.addView(url);
+        AlertDialog dlg=new AlertDialog.Builder(this).setTitle("Revisar lista autorizada HTTPS").setView(l).setNegativeButton("Cancelar",null).setPositiveButton("Consultar",null).create();
+        dlg.setOnShowListener(d->dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            String u=LibraryCore.source(url.getText().toString().trim(),null);
+            if(u==null||LibraryCore.cleartext(u)){url.setError("Use HTTPS. Listas HTTP podem ser importadas por arquivo.");return;}
+            dlg.dismiss();importAsync(()->{
+                HttpURLConnection con=(HttpURLConnection)new URL(u).openConnection();con.setConnectTimeout(12000);con.setReadTimeout(12000);con.setInstanceFollowRedirects(false);con.setUseCaches(false);
+                try{if(con.getResponseCode()!=200)throw new IOException("Lista indisponível");try(InputStream in=con.getInputStream()){return LibraryCore.parse(readBounded(in),u);}}finally{con.disconnect();}
+            });
+        }));dlg.show();
+    }
+    private static String readBounded(InputStream in) throws IOException{
+        if(in==null)throw new IOException("Arquivo indisponível");ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] buf=new byte[8192];int n,total=0;
+        while((n=in.read(buf))!=-1){total+=n;if(total>LibraryCore.MAX_BYTES)throw new IOException("Lista acima de 10 MB");out.write(buf,0,n);}
+        return new String(out.toByteArray(),StandardCharsets.UTF_8);
+    }
+    private void importAsync(Callable<List<LibraryCore.Entry>> task){
+        busy=true;message("Revisando lista…");worker.submit(()->{
+            try{List<LibraryCore.Entry> rows=task.call();runOnUiThread(()->{busy=false;if(!isFinishing()&&!isDestroyed()&&foreground)review(rows);else message("Importação interrompida; revise novamente.");});}
+            catch(Exception e){runOnUiThread(()->{busy=false;message("Não foi possível importar. Verifique formato, limites e conexão.");});}
+        });
+    }
+    private void review(List<LibraryCore.Entry> rows){
+        if(!admin())return;LibraryCore.Plan p=LibraryCore.plan(entries,rows);
+        if(p.fresh.isEmpty()){message("Nenhuma fonte nova. Duplicatas ignoradas: "+p.duplicates);return;}
+        if((long)entries.size()+p.fresh.size()>LibraryCore.MAX_ITEMS){message("Limite total de 10.000 fontes.");return;}
+        new AlertDialog.Builder(this).setTitle("Revisar importação").setMessage(p.fresh.size()+" novas fontes • "+p.duplicates+" duplicadas • "+p.http+" HTTP.\nConfirme que você tem autorização para acessar estas fontes. Dados existentes não serão substituídos.")
+            .setNegativeButton("Cancelar",null).setPositiveButton("Confirmo e adicionar",(d,n)->{
+                LibraryCore.Plan again=LibraryCore.plan(entries,rows);if(entries.size()+again.fresh.size()>LibraryCore.MAX_ITEMS||!admin())return;
+                int old=entries.size();entries.addAll(again.fresh);
+                if(!persist()){entries.subList(old,entries.size()).clear();return;}
+                filter="Todos";render();message(again.fresh.size()+" fontes adicionadas.");
+            }).show();
+    }
+    private void choose(LibraryCore.Entry e){choose(e,e.position);}
+    private void choose(LibraryCore.Entry e,long pos){
+        if(LibraryCore.cleartext(e.url))new AlertDialog.Builder(this).setTitle("Conexão HTTP sem criptografia").setMessage("Este endereço transmite dados sem proteção HTTPS. Use apenas uma fonte autorizada e de confiança. Não utilize senhas ou dados sensíveis em HTTP. Autorizar somente esta reprodução?")
+            .setNegativeButton("Cancelar",null).setPositiveButton("Reproduzir HTTP",(d,n)->start(e,pos,true,false)).show();
+        else start(e,pos,false,false);
+    }
+    private void createPlayer(boolean allowHttp,boolean qa){
+        allowHttpForCurrent=allowHttp;qaMode=qa;
+        DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setUserAgent("UltraTV-Android/0.63")
+            .setAllowCrossProtocolRedirects(false).setConnectTimeoutMs(10000).setReadTimeoutMs(15000);
+        DefaultDataSource.Factory regular=new DefaultDataSource.Factory(this,http);
+        ResolvingDataSource.Factory secure=new ResolvingDataSource.Factory(regular,spec->{
+            String u=spec.uri.toString();
+            if(qaMode&&u.startsWith("asset:///media/"))return spec;
+            if(!LibraryCore.permitted(u,allowHttpForCurrent))throw new IOException("Fonte ou segmento não autorizado");
+            return spec;
+        });
+        player=new ExoPlayer.Builder(this).setMediaSourceFactory(new DefaultMediaSourceFactory(secure)).build();
+        player.setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),true);
+        video.setPlayer(player);
+        player.addListener(new Player.Listener(){
+            @Override public void onPlaybackStateChanged(int state){
+                if(player==null)return;
+                if(state==Player.STATE_BUFFERING)message("Carregando transmissão…");
+                if(state==Player.STATE_READY){message(player.getPlayWhenReady()?"Reproduzindo":"Pausado");if(player.getDuration()>0&&startPosition>player.getDuration()-2000)player.seekTo(0);startPosition=0;}
+                if(state==Player.STATE_ENDED&&!endedHandled){endedHandled=true;if(!qaMode&&current!=null){current.position=0;persist();}message("Reprodução concluída.");if(!qaMode)nextEpisode();}
+            }
+            @Override public void onRenderedFirstFrame(){frameRendered=true;}
+            @Override public void onIsPlayingChanged(boolean playing){if(playing){activeStarted=true;message("Reproduzindo");}}
+            @Override public void onPlayerError(PlaybackException error){message("Falha no player. Verifique rede, fonte ou formato.");if(foreground&&player!=null&&player.getPlayWhenReady())scheduleRetry();}
+        });
+    }
+    private void start(LibraryCore.Entry e,long pos,boolean http,boolean qa){
+        if(!qa&&!LibraryCore.permitted(e.url,http)){message("Fonte inválida.");return;}
+        stop(false);generation++;current=e;startPosition=Math.max(0,pos);qaMode=qa;activeStarted=false;frameRendered=false;endedHandled=false;retry=0;lastSaved=-1;lastProgress=0;stallSince=SystemClock.elapsedRealtime();healthySince=0;
+        playerBox.setVisibility(View.VISIBLE);title.setText(e.name);createPlayer(http,qa);
+        MediaItem.Builder item=new MediaItem.Builder().setUri(Uri.parse(e.url));
+        String kind="auto".equals(e.format)?LibraryCore.format(e.url):e.format;
+        if("hls".equals(kind))item.setMimeType(MimeTypes.APPLICATION_M3U8);
+        if("dash".equals(kind))item.setMimeType(MimeTypes.APPLICATION_MPD);
+        player.setMediaItem(item.build(),startPosition);player.prepare();player.play();video.requestFocus();
+    }
+    private void remember(){
+        if(qaMode||player==null||current==null||!activeStarted||!entries.contains(current)||player.isCurrentMediaItemLive()||player.getPlaybackState()==Player.STATE_ENDED||endedHandled)return;
+        long t=player.getCurrentPosition(),duration=player.getDuration();
+        if(t<1000||duration<=0||duration==C.TIME_UNSET||t>=duration-1000||Math.abs(t-lastSaved)<5000)return;
+        if(!("Filmes".equals(current.category)||"Séries".equals(current.category)))return;
+        long previous=current.position;current.position=t;if(persist())lastSaved=t;else current.position=previous;
+    }
+    private void stop(boolean refresh){
+        remember();if(fullscreen)toggleFullscreen();generation++;retryScheduled=false;waitingNetwork=false;
+        if(player!=null){ExoPlayer old=player;player=null;video.setPlayer(null);old.release();}
+        current=null;qaMode=false;allowHttpForCurrent=false;activeStarted=false;frameRendered=false;
+        if(playerBox!=null)playerBox.setVisibility(View.GONE);
+        if(refresh){render();message("Reprodução encerrada.");filters.getChildAt(0).requestFocus();}
+    }
+    private boolean online(){
+        try{ConnectivityManager cm=(ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);NetworkCapabilities caps=cm.getNetworkCapabilities(cm.getActiveNetwork());return caps!=null&&caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);}
+        catch(Exception ex){return false;}
+    }
+    private void scheduleRetry(){
+        if(player==null||retryScheduled||!foreground||!player.getPlayWhenReady())return;
+        if(!qaMode&&!online()){waitingNetwork=true;message("Sem internet. Aguardando conexão.");return;}
+        if(retry>=3){message("Limite de reconexão atingido. Pressione Reconectar.");return;}
+        waitingNetwork=false;retryScheduled=true;final int g=generation;long delay=new long[]{2000,5000,10000}[retry++];
+        handler.postDelayed(()->{
+            if(g!=generation)return;retryScheduled=false;
+            if(player==null||!foreground||!player.getPlayWhenReady()){retry=Math.max(0,retry-1);return;}
+            if(!qaMode&&!online()){retry=Math.max(0,retry-1);waitingNetwork=true;return;}
+            if(player.getPlaybackState()==Player.STATE_READY&&player.isPlaying())return;
+            player.prepare();player.play();stallSince=SystemClock.elapsedRealtime();
+        },delay);
+    }
+    private void manualReconnect(){if(player!=null){generation++;retryScheduled=false;retry=0;waitingNetwork=false;player.prepare();player.play();stallSince=SystemClock.elapsedRealtime();}}
+    private final Runnable heartbeat=new Runnable(){@Override public void run(){
+        if(player!=null&&foreground){
+            remember();long now=SystemClock.elapsedRealtime(),pos=player.getCurrentPosition();
+            if(waitingNetwork&&online()&&player.getPlayWhenReady())scheduleRetry();
+            if(player.isPlaying()&&Math.abs(lastProgress-pos)>100){lastProgress=pos;if(healthySince==0)healthySince=now;if(now-healthySince>30000)retry=0;stallSince=now;}
+            else if(player.getPlayWhenReady()&&player.getPlaybackState()==Player.STATE_BUFFERING&&now-stallSince>12000){healthySince=0;scheduleRetry();stallSince=now;}
+            else if(!player.getPlayWhenReady()){healthySince=0;stallSince=now;}
+        }
+        handler.postDelayed(this,2000);
+    }};
+    private void nextEpisode(){
+        if(current==null||qaMode)return;
+        LibraryCore.Entry next=LibraryCore.nextEpisode(current,entries);
+        if(next==null){message("Próximo episódio não identificado com segurança.");return;}
+        choose(next);
+    }
+    private void trackDialog(int type,String heading){
+        if(player==null)return;
+        List<String> names=new ArrayList<>();List<TrackSelectionOverride> choices=new ArrayList<>();
+        names.add(type==C.TRACK_TYPE_TEXT?"Automático / padrão":"Automático");choices.add(null);
+        if(type==C.TRACK_TYPE_TEXT){names.add("Desativar legendas");choices.add(null);}
+        for(Tracks.Group group:player.getCurrentTracks().getGroups())if(group.getType()==type)
+            for(int i=0;i<group.length;i++)if(group.isTrackSupported(i)){
+                Format f=group.getTrackFormat(i);String label=type==C.TRACK_TYPE_VIDEO?(f.height>0?f.height+"p":"Vídeo")+(f.bitrate>0?" • "+f.bitrate/1000+" kbps":""):(f.label!=null?f.label:f.language!=null?f.language:"Faixa "+(i+1));
+                names.add(label+(group.isTrackSelected(i)?" • ativa":""));choices.add(new TrackSelectionOverride(group.getMediaTrackGroup(),i));
+            }
+        final int g=generation;new AlertDialog.Builder(this).setTitle(heading).setItems(names.toArray(new String[0]),(d,index)->{
+            if(player==null||g!=generation)return;
+            TrackSelectionParameters.Builder p=player.getTrackSelectionParameters().buildUpon().clearOverridesOfType(type).setTrackTypeDisabled(type,type==C.TRACK_TYPE_TEXT&&index==1);
+            if(choices.get(index)!=null)p.addOverride(choices.get(index));
+            player.setTrackSelectionParameters(p.build());message(heading+": "+names.get(index));
+        }).setNegativeButton("Fechar",null).show();
+    }
+    private void qaDialog(){new AlertDialog.Builder(this).setTitle("Teste com mídia sintética").setItems(new String[]{"MP4 local","HLS duas qualidades","DASH local"},(d,n)->startQa(n)).setNegativeButton("Fechar",null).show();}
+    void startQa(int n){
+        String[] path={"qa.mp4","hls/master.m3u8","dash/manifest.mpd"},format={"file","hls","dash"};
+        if(n<0||n>=path.length)return;start(new LibraryCore.Entry("UltraTV QA "+format[n],"asset:///media/"+path[n],"","Filmes",format[n],""),0,false,true);
+    }
+    boolean qaHasFrame(){return frameRendered&&player!=null&&player.getCurrentPosition()>250;}
+    boolean qaHasError(){return player!=null&&player.getPlayerError()!=null;}
+    @Override protected void onStart(){super.onStart();foreground=true;}
+    @Override protected void onStop(){foreground=false;if(player!=null){remember();player.pause();}super.onStop();}
+    @Override public void onBackPressed(){if(fullscreen){toggleFullscreen();return;}if(player!=null){stop(true);return;}super.onBackPressed();}
+    @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);stop(false);worker.shutdownNow();super.onDestroy();}
+}

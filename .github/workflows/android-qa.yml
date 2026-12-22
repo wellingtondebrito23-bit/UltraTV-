@@ -1,0 +1,65 @@
+name: UltraTV Android QA
+on:
+  push:
+    branches: [qa/android-063]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: SDK 35
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Core + mídia sintética
+        run: |
+          bash scripts/test-core.sh
+          command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          bash scripts/generate-media.sh
+          for f in qa.mp4 hls/low.m3u8 hls/high.m3u8 dash/manifest.mpd; do
+            ffmpeg -v error -i "app/src/main/assets/media/$f" -f null -
+          done
+      - name: Compilar APK e APK de instrumentação
+        run: gradle --no-daemon --stacktrace :app:assembleDebug :app:assembleDebugAndroidTest
+      - uses: actions/upload-artifact@v4
+        with:
+          name: UltraTV-0.63-alpha-debug
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          if-no-files-found: error
+          retention-days: 7
+      - name: Habilitar KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Testar player em Android 35
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: gradle --no-daemon :app:connectedDebugAndroidTest
+      - name: Relatório instrumentação
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: UltraTV-0.63-Android-QA-report
+          path: |
+            app/build/reports/androidTests/connected/
+            app/build/outputs/androidTest-results/connected/
+          if-no-files-found: ignore
+          retention-days: 7
