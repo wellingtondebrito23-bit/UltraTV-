@@ -48,7 +48,7 @@ jobs:
           fi
       - uses: actions/upload-artifact@v4
         with:
-          name: UltraTV-0.63-alpha-debug
+          name: UltraTV-0.64-alpha-debug
           path: |
             app/build/outputs/apk/debug/app-debug.apk
             app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
@@ -72,7 +72,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: UltraTV-0.63-Android-QA-report
+          name: UltraTV-0.64-Android-QA-report
           path: |
             app/build/reports/androidTests/connected/
             app/build/outputs/androidTest-results/connected/

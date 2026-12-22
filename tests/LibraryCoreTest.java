@@ -36,6 +36,8 @@ public class LibraryCoreTest {
         Entry dup=new Entry("Série A S01E02","https://example.test/4","Grupo A","Séries","auto","batch");
         check(LibraryCore.nextEpisode(a,Arrays.asList(a,b,dup))==null,"Não avança se houver ambiguidade");
         check(LibraryCore.nextEpisode(a,Arrays.asList(a,c))==null,"Não mistura fontes de outros lotes");
+        check(LibraryCore.featured(Arrays.asList(parsed.get(1),a,old))==old,"Destaque prioriza retomada HTTPS, exclui HTTP");
+        check(LibraryCore.featured(Collections.singletonList(parsed.get(1)))==null,"Sem destaque de fonte HTTP");
         System.out.println("TOTAL "+checks+" testes aprovados.");
     }
 }

@@ -39,15 +39,18 @@ public class MainActivity extends Activity {
     private int retry=0, generation=0, visibleLimit=80;
     private long startPosition=0, lastSaved=-1, lastProgress=0, stallSince=0, healthySince=0;
     private boolean retryScheduled=false, waitingNetwork=false, foreground=false, fullscreen=false;
-    private String filter="Todos";
+    private String filter="Início";
     private LibraryCore.Entry current=null;
     private ExoPlayer player;
     private PlayerView video;
-    private LinearLayout root, catalog, playerBox, filters;
+    private LinearLayout root, catalog, playerBox, filters, primaryNav;
+    private View filterScroll;
     private ScrollView libraryScroll;
     private TextView title,status,total;
     private EditText search;
-    private final String[] categories={"Todos","TV ao vivo","Filmes","Séries","Esportes","Infantil","Rádios","A revisar","Favoritos","Continuar"};
+    private final String[] categories={"Todos","Esportes","Infantil","Rádios","A revisar","Continuar"};
+    private final String[] navLabels={"Início","TV ao vivo","Filmes","Séries","Minha lista"};
+    private final String[] navTargets={"Início","TV ao vivo","Filmes","Séries","Favoritos"};
 
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);
@@ -69,7 +72,7 @@ public class MainActivity extends Activity {
         Button b=new Button(this);b.setText(label);b.setTextColor(TEXT);b.setAllCaps(false);b.setTextSize(isTv?17:14);b.setMinHeight(px(isTv?54:46));
         b.setPadding(px(12),px(6),px(12),px(6));b.setFocusable(true);
         StateListDrawable states=new StateListDrawable();states.addState(new int[]{android.R.attr.state_focused},shape(CARD,ACCENT,3));
-        states.addState(new int[]{android.R.attr.state_pressed},shape(0xff284350,ACCENT,2));states.addState(new int[]{},shape(CARD,0xff334356,1));b.setBackground(states);
+        states.addState(new int[]{android.R.attr.state_pressed},shape(0xff284350,ACCENT,2));states.addState(new int[]{android.R.attr.state_selected},shape(0xff183b40,ACCENT,1));states.addState(new int[]{},shape(CARD,0xff334356,1));b.setBackground(states);
         b.setOnClickListener(v->action.run());return b;
     }
     private void add(LinearLayout parent,View v){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,-2);p.setMargins(px(3),px(3),px(3),px(3));parent.addView(v,p);}
@@ -78,15 +81,19 @@ public class MainActivity extends Activity {
         HorizontalScrollView s=new HorizontalScrollView(this);s.setHorizontalScrollBarEnabled(false);s.setFillViewport(false);LinearLayout row=horizontal();s.addView(row);parent.addView(s,new LinearLayout.LayoutParams(-1,-2));return row;
     }
     private void buildUi(){
-        root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(BG);
-        root.setPadding(px(10),px(8),px(10),px(8));setContentView(root);
-        root.setOnApplyWindowInsetsListener((v,insets)->{
+        LinearLayout outer=new LinearLayout(this);outer.setOrientation(isTv?LinearLayout.HORIZONTAL:LinearLayout.VERTICAL);outer.setBackgroundColor(BG);
+        outer.setPadding(px(10),px(8),px(10),px(8));setContentView(outer);
+        outer.setOnApplyWindowInsetsListener((v,insets)->{
             v.setPadding(px(10)+insets.getSystemWindowInsetLeft(),px(8)+insets.getSystemWindowInsetTop(),px(10)+insets.getSystemWindowInsetRight(),px(8)+insets.getSystemWindowInsetBottom());return insets;
         });
-        LinearLayout brand=horizontal();TextView logo=text("UltraTV",27,ACCENT,true);brand.addView(logo,new LinearLayout.LayoutParams(0,-2,1));add(brand,text("0.63 • Nativo",12,MUTED,false));root.addView(brand);
-        LinearLayout menu=scrollingRow(root);
-        Button importFile=button("Importar M3U",this::openFile);
-        add(menu,importFile);add(menu,button("Lista HTTPS",this::remoteDialog));add(menu,button("Adicionar fonte",this::addDialog));add(menu,button("Testes do aparelho",this::qaDialog));
+        primaryNav=new LinearLayout(this);primaryNav.setOrientation(isTv?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
+        primaryNav.setGravity(isTv?Gravity.TOP:Gravity.CENTER_VERTICAL);primaryNav.setPadding(px(3),px(6),px(3),px(3));
+        if(isTv)outer.addView(primaryNav,new LinearLayout.LayoutParams(px(170),-1));
+        root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(BG);
+        outer.addView(root,isTv?new LinearLayout.LayoutParams(0,-1,1):new LinearLayout.LayoutParams(-1,0,1));
+        LinearLayout brand=horizontal();TextView logo=text("UltraTV",27,ACCENT,true);brand.addView(logo,new LinearLayout.LayoutParams(0,-2,1));
+        add(brand,button("Buscar",()->{select("Todos");search.requestFocus();if(!isTv)((android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(search,android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);}));
+        add(brand,button("Configurações",this::settingsDialog));root.addView(brand);
         playerBox=new LinearLayout(this);playerBox.setOrientation(LinearLayout.VERTICAL);playerBox.setVisibility(View.GONE);root.addView(playerBox,new LinearLayout.LayoutParams(-1,-2));
         title=text("Reprodução",20,TEXT,true);playerBox.addView(title);
         video=new PlayerView(this);video.setUseController(true);video.setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING);video.setBackgroundColor(Color.BLACK);
@@ -99,14 +106,18 @@ public class MainActivity extends Activity {
         add(controls,button("Legendas",()->trackDialog(C.TRACK_TYPE_TEXT,"Legendas")));
         add(controls,button("Próximo episódio",this::nextEpisode));
         add(controls,button("Parar",()->stop(true)));
-        status=text("Importe fontes autorizadas ou execute os testes internos.",13,MUTED,false);root.addView(status);
+        status=text("",13,MUTED,false);root.addView(status);
         search=new EditText(this);search.setSingleLine(true);search.setTextColor(TEXT);search.setHintTextColor(MUTED);search.setHint("Buscar na biblioteca");search.setTextSize(isTv?19:15);search.setBackground(shape(CARD,0xff334356,1));search.setPadding(px(10),px(9),px(10),px(9));root.addView(search,new LinearLayout.LayoutParams(-1,-2));
         search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int a,int c,int f){}public void onTextChanged(CharSequence s,int a,int b,int c){visibleLimit=80;handler.removeCallbacks(refreshCatalog);handler.postDelayed(refreshCatalog,150);}public void afterTextChanged(Editable e){}});
-        filters=scrollingRow(root);
-        for(String c:categories)add(filters,button(c,()->{filter=c;visibleLimit=80;render();}));
+        filters=scrollingRow(root);filterScroll=(View)filters.getParent();
+        for(String c:categories)add(filters,button(c,()->select(c)));
         total=text("",14,MUTED,false);root.addView(total);
         libraryScroll=new ScrollView(this);catalog=new LinearLayout(this);catalog.setOrientation(LinearLayout.VERTICAL);libraryScroll.addView(catalog);root.addView(libraryScroll,new LinearLayout.LayoutParams(-1,0,1));
-        render();importFile.requestFocus();resizePlayer();
+        for(int i=0;i<navLabels.length;i++){final String target=navTargets[i];Button b=button(navLabels[i],()->select(target));b.setTag(target);
+            if(isTv)primaryNav.addView(b,new LinearLayout.LayoutParams(-1,px(60)));
+            else{b.setPadding(px(2),px(4),px(2),px(4));b.setTextSize(12);b.setMinimumWidth(0);b.setMinWidth(0);b.setSingleLine(false);primaryNav.addView(b,new LinearLayout.LayoutParams(0,px(58),1));}}
+        if(!isTv)outer.addView(primaryNav,new LinearLayout.LayoutParams(-1,-2));
+        render();if(isTv)primaryNav.getChildAt(0).requestFocus();resizePlayer();
     }
     private void resizePlayer(){
         if(video==null||fullscreen)return;
@@ -115,25 +126,59 @@ public class MainActivity extends Activity {
     }
     private void toggleFullscreen(){
         if(player==null)return;
-        fullscreen=!fullscreen;
+        fullscreen=!fullscreen;primaryNav.setVisibility(fullscreen?View.GONE:View.VISIBLE);
         for(int i=0;i<root.getChildCount();i++){View v=root.getChildAt(i);if(v!=playerBox)v.setVisibility(fullscreen?View.GONE:View.VISIBLE);}
         if(fullscreen){
             playerBox.setLayoutParams(new LinearLayout.LayoutParams(-1,0,1));video.setLayoutParams(new LinearLayout.LayoutParams(-1,0,1));
             getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
         }else{
             playerBox.setLayoutParams(new LinearLayout.LayoutParams(-1,-2));video.setLayoutParams(new LinearLayout.LayoutParams(-1,px(185)));
-            getWindow().getDecorView().setSystemUiVisibility(0);resizePlayer();
+            getWindow().getDecorView().setSystemUiVisibility(0);resizePlayer();render();
         }
         video.requestFocus();
     }
     @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);resizePlayer();}
+    private void settingsDialog(){
+        String[] actions={"Adicionar fonte","Importar M3U","Lista HTTPS","Continuar assistindo","Testes do aparelho"};
+        new AlertDialog.Builder(this).setTitle("Configurações").setItems(actions,(d,n)->{
+            switch(n){case 0:addDialog();break;case 1:openFile();break;case 2:remoteDialog();break;case 3:select("Continuar");break;case 4:qaDialog();break;}
+        }).setNegativeButton("Fechar",null).show();
+    }
+    private void select(String target){
+        filter=target;visibleLimit=80;search.setText("");handler.removeCallbacks(refreshCatalog);search.clearFocus();render();libraryScroll.scrollTo(0,0);
+    }
     private final Runnable refreshCatalog=()->render();
+    private void renderHome(){
+        LinearLayout hero=new LinearLayout(this);hero.setOrientation(LinearLayout.VERTICAL);
+        hero.setPadding(px(22),px(20),px(22),px(20));GradientDrawable bg=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff214454,0xff101b29});bg.setCornerRadius(dp(18));hero.setBackground(bg);catalog.addView(hero,new LinearLayout.LayoutParams(-1,-2));
+        LibraryCore.Entry featured=LibraryCore.featured(entries);
+        if(featured==null){
+            hero.addView(text("Seu universo de entretenimento",26,TEXT,true));hero.addView(text("Reúna suas fontes autorizadas em uma biblioteca.",15,MUTED,false));
+            add(hero,button("Adicionar fontes",this::settingsDialog));add(hero,button("Explorar biblioteca",()->select("Todos")));
+        }else{
+            hero.addView(text(featured.category,14,ACCENT,true));hero.addView(text(featured.name,26,TEXT,true));
+            add(hero,button(featured.position>0?"Continuar assistindo":"Assistir",()->choose(featured)));
+        }
+        for(String group:new String[]{"Continuar","Filmes","Séries","TV ao vivo","Favoritos"}){
+            List<LibraryCore.Entry> rows=LibraryCore.search(entries,group,"");if(rows.isEmpty())continue;
+            TextView heading=text(group.equals("Continuar")?"Continuar assistindo":group.equals("Favoritos")?"Minha lista":group,20,TEXT,true);heading.setPadding(0,px(16),0,px(7));catalog.addView(heading);
+            LinearLayout shelf=scrollingRow(catalog);
+            for(LibraryCore.Entry entry:rows.subList(0,Math.min(rows.size(),12))){
+                Button card=button((entry.position>0?"▶ Continuar: ":"▶ ")+entry.name,()->choose(entry));card.setMaxLines(3);card.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(px(isTv?220:160),px(isTv?120:104));lp.setMargins(px(2),px(3),px(8),px(3));shelf.addView(card,lp);
+            }
+            add(catalog,button("Ver todos • "+heading.getText(),()->select(group)));
+        }
+    }
     private void render(){
         if(catalog==null)return;
+        boolean home=filter.equals("Início");
+        if(!fullscreen){search.setVisibility(home?View.GONE:View.VISIBLE);filterScroll.setVisibility(home?View.GONE:View.VISIBLE);total.setVisibility(home?View.GONE:View.VISIBLE);}
+        for(int i=0;i<primaryNav.getChildCount();i++){View v=primaryNav.getChildAt(i);if(v instanceof Button){boolean active=filter.equals(v.getTag());bStyle((Button)v,active);v.setSelected(active);}}
+        catalog.removeAllViews();if(home){renderHome();return;}
         List<LibraryCore.Entry> rows=LibraryCore.search(entries,filter,search.getText().toString());
-        total.setText(filter+" • "+rows.size()+" fontes");
+        total.setText((filter.equals("Favoritos")?"Minha lista":filter)+" • "+rows.size()+" fontes");
         for(int i=0;i<filters.getChildCount();i++){View v=filters.getChildAt(i);if(v instanceof Button)bStyle((Button)v,((Button)v).getText().toString().equals(filter));}
-        catalog.removeAllViews();
         if(rows.isEmpty()){TextView empty=text("Nenhum título nesta categoria.",16,MUTED,false);catalog.addView(empty);return;}
         int until=Math.min(rows.size(),visibleLimit);
         for(int i=0;i<until;i++){
@@ -141,9 +186,10 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams line=new LinearLayout.LayoutParams(-1,-2);line.bottomMargin=px(5);row.setBackground(shape(0xff111c29,0,0));
             Button play=button((e.position>0?"▶ Continuar: ":"▶ ")+e.name+(LibraryCore.cleartext(e.url)?" • HTTP":""),()->choose(e));
             play.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);play.setSingleLine(true);play.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            row.addView(play,new LinearLayout.LayoutParams(0,-2,1));add(row,button(e.favorite?"★":"☆",()->{
+            row.addView(play,new LinearLayout.LayoutParams(0,-2,1));Button star=button(e.favorite?"★":"☆",()->{
                 if(!writable)return;boolean old=e.favorite;e.favorite=!old;if(!persist())e.favorite=old;render();
-            }));add(row,button("···",()->entryMenu(e)));catalog.addView(row,line);
+            });star.setContentDescription(e.favorite?"Remover dos favoritos":"Adicionar aos favoritos");add(row,star);
+            Button more=button("···",()->entryMenu(e));more.setContentDescription("Gerenciar "+e.name);add(row,more);catalog.addView(row,line);
         }
         if(rows.size()>until)add(catalog,button("Mostrar mais",()->{visibleLimit+=80;render();}));
     }
@@ -237,7 +283,7 @@ public class MainActivity extends Activity {
     }
     private void createPlayer(boolean allowHttp,boolean qa){
         allowHttpForCurrent=allowHttp;qaMode=qa;
-        DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setUserAgent("UltraTV-Android/0.63")
+        DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setUserAgent("UltraTV-Android/0.64")
             .setAllowCrossProtocolRedirects(false).setConnectTimeoutMs(10000).setReadTimeoutMs(15000);
         DefaultDataSource.Factory regular=new DefaultDataSource.Factory(this,http);
         ResolvingDataSource.Factory secure=new ResolvingDataSource.Factory(regular,spec->{

@@ -1,5 +1,5 @@
-# UltraTV Android / Android TV 0.63-alpha
-Aplicativo nativo independente para Android 6+ (alvo 35), Google TV e Android TV, com player AndroidX Media3. A interface usa foco direcional, navegação por toque, tela cheia e launcher de TV. Não depende de uma WebView nem de uma conta de streaming própria. Nenhuma lista comercial ou conteúdo protegido de terceiros está incluído. O servidor web 0.62 permanece separado e não é modificado.
+# UltraTV Android / Android TV 0.64-alpha
+Aplicativo nativo independente para Android 6+ (alvo 35), Google TV e Android TV, com player AndroidX Media3. A interface usa foco direcional, navegação por toque, tela cheia e launcher de TV. Não depende de uma WebView nem de uma conta de streaming própria. Nenhuma lista comercial ou conteúdo protegido de terceiros está incluído. O servidor web 0.64 permanece separado e não é modificado.
 
 ## Compilação
 Requisitos: JDK 17, SDK Android 35, Android Gradle Plugin 8.7.3, Gradle 8.9 e FFmpeg. Em um diretório limpo, execute:
@@ -11,6 +11,7 @@ gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
 APK experimental: app/build/outputs/apk/debug/app-debug.apk. Não é uma versão de distribuição assinada para produção. A workflow GitHub Actions executa os testes puros, gera os fixtures sintéticos, compila e tenta a instrumentação no Android 35. Na branch pública entram apenas código, recursos originais e instruções; o runner gera a mídia de QA. Em aparelho/emulador conectado: `gradle :app:connectedDebugAndroidTest`.
 
 ## Nesta revisão
+- Início com destaque de uma fonte HTTPS autorizada e prateleiras reais; continuar assistindo e favoritos; navegação fixa inferior no celular, lateral Android TV, busca dedicada e menu único de configurações. Nenhuma fonte fictícia adicionada à biblioteca.
 - Importação local M3U via seletor de documentos, listas HTTPS e cadastro manual com prévia e autorização.
 - Media3 para HTTPS, HLS, DASH e arquivos; para HTTP direto, confirmação por reprodução. O HTTP NÃO é criptografado; HTTPS continua preferêncial. A política de rede permite HTTP tecnicamente, mas o resolvedor de cada player recusa segmentos HTTP por padrão e redirecionamentos entre protocolos são desabilitados. A opção não contorna DRM, CORS de navegadores ou direitos de transmissão.
 - Busca, categorias, favoritos, progresso VOD, avanço de episódio restrito ao mesmo lote/grupo, qualidade/áudio/legendas, tela cheia e retentativas limitadas.

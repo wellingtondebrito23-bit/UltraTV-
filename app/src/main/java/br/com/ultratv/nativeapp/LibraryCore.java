@@ -112,6 +112,11 @@ public final class LibraryCore {
         }
         return out;
     }
+    public static Entry featured(List<Entry> entries){
+        Entry candidate=null;
+        for(Entry e:entries){if(!permitted(e.url,false))continue;if(candidate==null||e.position>0&&candidate.position<=0)candidate=e;}
+        return candidate;
+    }
     private static final Pattern EP=Pattern.compile("^(.*?)\\s+[sStT](\\d{1,3})\\s*[eE](\\d{1,4})(?!\\w)",Pattern.CASE_INSENSITIVE);
     public static Entry nextEpisode(Entry current,List<Entry> entries){
         if(current==null||!"Séries".equals(current.category)||current.batch.isEmpty())return null;
