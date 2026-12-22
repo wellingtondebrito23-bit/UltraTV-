@@ -34,7 +34,18 @@ jobs:
             (cd "app/src/main/assets/media/$(dirname "$f")" && ffmpeg -v error -i "$(basename "$f")" -f null -)
           done
       - name: Compilar APK e APK de instrumentação
-        run: gradle --no-daemon --stacktrace :app:assembleDebug :app:assembleDebugAndroidTest
+        run: |
+          set -o pipefail
+          if gradle --no-daemon --max-workers=2 :app:assembleDebug :app:assembleDebugAndroidTest 2>&1 | tee /tmp/ultratv-gradle.log; then
+            exit 0
+          fi
+          if grep -Eq 'status code 429|Too Many Requests' /tmp/ultratv-gradle.log; then
+            echo "Maven Central aplicou limite temporário; aguardando 120 s antes da única retentativa."
+            sleep 120
+            gradle --no-daemon --max-workers=2 :app:assembleDebug :app:assembleDebugAndroidTest
+          else
+            exit 1
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: UltraTV-0.63-alpha-debug
