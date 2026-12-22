@@ -113,7 +113,10 @@ public class PlaybackTest {
                     }
                 }catch(Exception ex){System.out.println("Captura QA indisponível.");}
 
-                scenario.onActivity(a->{android.view.View root=a.getWindow().getDecorView();button(root,"Favoritos primeiro").performClick();assertNotNull(button(root,"Ordem A–Z"));});
+                scenario.onActivity(a->{android.view.View root=a.getWindow().getDecorView();button(root,"Favoritos primeiro").performClick();assertNotNull(button(root,"Ordem A–Z"));
+                    button(root,"Início").performClick();assertNotNull(button(root,"Agenda ao vivo"));button(root,"Agenda ao vivo").performClick();
+                    assertTrue(containsText(root,"Programa Sintético Agora"));assertNotNull(button(root,"Abrir canal"));
+                });
             }
         }finally{store.write(before);store.writeGuide(previous);}
     }
@@ -167,6 +170,19 @@ public class PlaybackTest {
         }finally{
             java.util.Arrays.fill(pin,'\0');owner.write(original);owner.writeProfiles(previous);
             new java.io.File(ctx.getFilesDir(),"profile-"+child+"-library.v1.enc").delete();
+        }
+    }
+    @Test public void radioAudioOnlyControls(){
+        try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+            scenario.onActivity(a->a.startQaRadio());AtomicBoolean ready=new AtomicBoolean(false);long deadline=SystemClock.elapsedRealtime()+20000;
+            while(!ready.get()&&SystemClock.elapsedRealtime()<deadline){scenario.onActivity(a->ready.set(a.qaAudioPlaying()));SystemClock.sleep(100);}
+            assertTrue("Áudio WAV não avançou no player",ready.get());
+            scenario.onActivity(a->{android.view.View root=a.getWindow().getDecorView();assertTrue(containsText(root,"Reprodução de áudio"));
+                assertFalse(button(root,"Tela cheia").isShown());assertFalse(button(root,"Próximo episódio").isShown());
+                android.widget.Button pause=button(root,"Pausar");assertNotNull(pause);assertTrue(pause.isShown());pause.performClick();assertNotNull(button(root,"Reproduzir"));
+                button(root,"Reproduzir").performClick();assertNotNull(button(root,"Pausar"));
+                button(root,"Parar").performClick();assertTrue(button(root,"Início").isShown());
+            });
         }
     }
     @Test public void decodeMp4(){decodeAndAdvance(0);}

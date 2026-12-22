@@ -19,6 +19,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+          cache-read-only: false
       - name: Instalar ferramentas Android
         uses: android-actions/setup-android@v4
         with:
@@ -74,22 +75,24 @@ jobs:
         with:
           path: app/src/main/assets/media
           key: ultratv-qa-063-fixture-${{ hashFiles('scripts/restore-media.py') }}
+      - name: Gerar áudio sintético de QA
+        run: python3 scripts/generate-radio.py
       - name: Compilar APK e APK de instrumentação
         run: |
           set -o pipefail
           if gradle --no-daemon --max-workers=2 :app:assembleDebug :app:assembleDebugAndroidTest 2>&1 | tee /tmp/ultratv-gradle.log; then
             exit 0
           fi
-          if grep -Eq 'status code 429|Too Many Requests' /tmp/ultratv-gradle.log; then
-            echo "Maven Central aplicou limite temporário; aguardando 120 s antes da única retentativa."
+          if grep -Eq 'status code (429|502|503|504)|Too Many Requests' /tmp/ultratv-gradle.log; then
+            echo "Maven Central indisponível; aguardando 120 s antes da retentativa em outro endpoint oficial."
             sleep 120
-            gradle --no-daemon --max-workers=2 :app:assembleDebug :app:assembleDebugAndroidTest
+            ULTRATV_CENTRAL=apache gradle --no-daemon --max-workers=2 :app:assembleDebug :app:assembleDebugAndroidTest
           else
             exit 1
           fi
       - uses: actions/upload-artifact@v4
         with:
-          name: UltraTV-0.68-alpha-qa-debug
+          name: UltraTV-0.69-alpha-qa-debug
           path: |
             app/build/outputs/apk/debug/app-debug.apk
             app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
@@ -111,12 +114,12 @@ jobs:
           script: |
             gradle --no-daemon :app:connectedDebugAndroidTest
             mkdir -p build/mobile-report
-            adb pull /sdcard/Android/data/br.com.ultratv.nativeapp.qa068/files/epg-qa.png build/mobile-report/epg-qa.png || true
+            adb pull /sdcard/Android/data/br.com.ultratv.nativeapp.qa069/files/epg-qa.png build/mobile-report/epg-qa.png || true
       - name: Relatório instrumentação
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: UltraTV-0.68-Android-QA-report
+          name: UltraTV-0.69-Android-QA-report
           path: |
             app/build/reports/androidTests/connected/
             app/build/outputs/androidTest-results/connected/
@@ -134,7 +137,7 @@ jobs:
           packages: platform-tools
       - uses: actions/download-artifact@v4
         with:
-          name: UltraTV-0.68-alpha-qa-debug
+          name: UltraTV-0.69-alpha-qa-debug
           path: build/tv-fixture
       - name: Habilitar KVM
         run: |
@@ -156,7 +159,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: UltraTV-0.68-Android-TV-report
+          name: UltraTV-0.69-Android-TV-report
           path: build/tv-report/
           if-no-files-found: ignore
           retention-days: 7

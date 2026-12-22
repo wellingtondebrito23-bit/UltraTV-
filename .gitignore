@@ -7,3 +7,5 @@ local.properties
 *.apk
 *.aab
 .idea/
+
+app/src/main/assets/radio/

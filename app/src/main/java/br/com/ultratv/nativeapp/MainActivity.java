@@ -51,10 +51,12 @@ public class MainActivity extends Activity {
     private int retry=0, generation=0, visibleLimit=80;
     private long startPosition=0, lastSaved=-1, lastProgress=0, stallSince=0, healthySince=0;
     private boolean retryScheduled=false, waitingNetwork=false, foreground=false, fullscreen=false;
-    private String filter="Início";
+    private String filter="Início",agendaMode="Todos";
     private LibraryCore.Entry current=null;
     private ExoPlayer player;
     private PlayerView video;
+    private LinearLayout radioPanel;private Button radioToggle;
+    private final List<View> videoActions=new ArrayList<>();
     private LinearLayout outer, root, catalog, playerBox, filters, primaryNav;
     private boolean pipMode=false;
     private View filterScroll;
@@ -62,8 +64,8 @@ public class MainActivity extends Activity {
     private TextView title,status,total;
     private EditText search;
     private final String[] categories={"Todos","Esportes","Infantil","Rádios","A revisar","Continuar"};
-    private final String[] navLabels={"Início","TV ao vivo","Filmes","Séries","Minha lista"};
-    private final String[] navTargets={"Início","TV ao vivo","Filmes","Séries","Favoritos"};
+    private final String[] navLabels={"Início","TV ao vivo","Filmes","Séries","Minha lista","Agenda","Rádios"};
+    private final String[] navTargets={"Início","TV ao vivo","Filmes","Séries","Favoritos","Agenda","Rádios"};
 
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);
@@ -80,7 +82,7 @@ public class MainActivity extends Activity {
         if(profilesReadable)worker.submit(()->{
             try{GuideCore.Guide cached=loadedStore.readGuide();runOnUiThread(()->{
                 if(isFinishing()||isDestroyed()||store!=loadedStore)return;
-                guide=cached;if(filter.equals("TV ao vivo")&&!fullscreen)refreshGuideLabels();
+                guide=cached;if(filter.equals("Agenda")&&!fullscreen&&!pipMode)render();else if(filter.equals("TV ao vivo")&&!fullscreen)refreshGuideLabels();
             });}catch(Exception ex){runOnUiThread(()->{if(!isDestroyed())message("Não foi possível abrir o guia local. Importe outro arquivo; sua biblioteca foi preservada.");});}
         });
         handler.postDelayed(heartbeat,2000);
@@ -123,14 +125,16 @@ public class MainActivity extends Activity {
         title=text("Reprodução",20,TEXT,true);playerBox.addView(title);
         video=new PlayerView(this);video.setUseController(true);video.setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING);video.setBackgroundColor(Color.BLACK);
         video.setFocusable(true);playerBox.addView(video,new LinearLayout.LayoutParams(-1,px(isTv?235:185)));
+        radioPanel=new LinearLayout(this);radioPanel.setOrientation(LinearLayout.VERTICAL);radioPanel.setPadding(px(16),px(12),px(16),px(12));radioPanel.setBackground(shape(0xff193746,0xff385b68,1));
+        radioPanel.addView(text("Reprodução de áudio",18,ACCENT,true));radioToggle=button("Pausar",()->{if(player!=null){if(player.getPlaybackState()==Player.STATE_ENDED){player.seekToDefaultPosition();player.prepare();player.play();}else if(player.getPlayWhenReady())player.pause();else player.play();updateRadioToggle();}});add(radioPanel,radioToggle);radioPanel.setVisibility(View.GONE);playerBox.addView(radioPanel,new LinearLayout.LayoutParams(-1,-2));
         LinearLayout controls=scrollingRow(playerBox);
-        add(controls,button("Tela cheia",this::toggleFullscreen));
-        if(pipSupported())add(controls,button("Janela flutuante",this::enterPip));
+        addVideoAction(controls,"Tela cheia",this::toggleFullscreen);
+        if(pipSupported())addVideoAction(controls,"Janela flutuante",this::enterPip);
         add(controls,button("Reconectar",this::manualReconnect));
-        add(controls,button("Qualidade",()->trackDialog(C.TRACK_TYPE_VIDEO,"Qualidade")));
+        addVideoAction(controls,"Qualidade",()->trackDialog(C.TRACK_TYPE_VIDEO,"Qualidade"));
         add(controls,button("Áudio",()->trackDialog(C.TRACK_TYPE_AUDIO,"Áudio")));
-        add(controls,button("Legendas",()->trackDialog(C.TRACK_TYPE_TEXT,"Legendas")));
-        add(controls,button("Próximo episódio",this::nextEpisode));
+        addVideoAction(controls,"Legendas",()->trackDialog(C.TRACK_TYPE_TEXT,"Legendas"));
+        addVideoAction(controls,"Próximo episódio",this::nextEpisode);
         add(controls,button("Parar",()->stop(true)));
         status=text("",13,MUTED,false);root.addView(status);
         search=new EditText(this);search.setSingleLine(true);search.setTextColor(TEXT);search.setHintTextColor(MUTED);search.setHint("Buscar na biblioteca");search.setTextSize(isTv?19:15);search.setBackground(shape(CARD,0xff334356,1));search.setPadding(px(10),px(9),px(10),px(9));root.addView(search,new LinearLayout.LayoutParams(-1,-2));
@@ -139,7 +143,7 @@ public class MainActivity extends Activity {
         for(String c:categories)add(filters,button(c,()->select(c)));
         total=text("",14,MUTED,false);root.addView(total);
         libraryScroll=new ScrollView(this);catalog=new LinearLayout(this);catalog.setOrientation(LinearLayout.VERTICAL);libraryScroll.addView(catalog);root.addView(libraryScroll,new LinearLayout.LayoutParams(-1,0,1));
-        for(int i=0;i<navLabels.length;i++){final String target=navTargets[i];Button b=button(navLabels[i],()->select(target));b.setTag(target);b.setId(View.generateViewId());
+        for(int i=0;i<(isTv?navLabels.length:5);i++){final String target=navTargets[i];Button b=button(navLabels[i],()->select(target));b.setTag(target);b.setId(View.generateViewId());
             if(isTv)primaryNav.addView(b,new LinearLayout.LayoutParams(-1,px(60)));
             else{b.setPadding(px(2),px(4),px(2),px(4));b.setTextSize(12);b.setMinimumWidth(0);b.setMinWidth(0);b.setSingleLine(false);primaryNav.addView(b,new LinearLayout.LayoutParams(0,px(58),1));}}
         if(!isTv)outer.addView(primaryNav,new LinearLayout.LayoutParams(-1,-2));
@@ -150,13 +154,22 @@ public class MainActivity extends Activity {
         }}
         render();if(isTv)focusPrimary();resizePlayer();
     }
+    private void addVideoAction(LinearLayout parent,String name,Runnable action){Button b=button(name,action);videoActions.add(b);add(parent,b);}
+    private boolean radio(){return current!=null&&current.category.equals("Rádios");}
+    private void updateRadioToggle(){if(radioToggle!=null&&radio())radioToggle.setText(player!=null&&player.getPlaybackState()!=Player.STATE_ENDED&&player.getPlayWhenReady()?"Pausar":"Reproduzir");}
+    private void configurePlaybackUi(){
+        boolean audio=radio();if(video==null||radioPanel==null)return;
+        video.setVisibility(audio?View.GONE:View.VISIBLE);radioPanel.setVisibility(audio&&!pipMode?View.VISIBLE:View.GONE);
+        for(View action:videoActions)action.setVisibility(audio?View.GONE:View.VISIBLE);
+        updateRadioToggle();
+    }
     private void resizePlayer(){
         if(video==null||fullscreen||pipMode)return;
         int h=getResources().getConfiguration().screenHeightDp;
         video.getLayoutParams().height=px(Math.max(120,Math.min(isTv?280:240,h/3)));video.requestLayout();
     }
     private void toggleFullscreen(){
-        if(player==null||pipMode)return;
+        if(player==null||pipMode||radio())return;
         fullscreen=!fullscreen;primaryNav.setVisibility(fullscreen?View.GONE:View.VISIBLE);
         for(int i=0;i<root.getChildCount();i++){View v=root.getChildAt(i);if(v!=playerBox)v.setVisibility(fullscreen?View.GONE:View.VISIBLE);}
         if(fullscreen){
@@ -172,7 +185,7 @@ public class MainActivity extends Activity {
         return !isTv&&Build.VERSION.SDK_INT>=26&&getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE);
     }
     private void enterPip(){
-        if(!pipSupported()||player==null||pipMode||player.getPlaybackState()==Player.STATE_ENDED)return;
+        if(!pipSupported()||player==null||pipMode||radio()||player.getPlaybackState()==Player.STATE_ENDED)return;
         if(player.getVideoSize().width<=0||player.getVideoSize().height<=0){message("Aguarde o vídeo ficar disponível.");return;}
         try{
             android.graphics.Rect source=new android.graphics.Rect();video.getGlobalVisibleRect(source);
@@ -196,7 +209,7 @@ public class MainActivity extends Activity {
             primaryNav.setVisibility(fullscreen?View.GONE:View.VISIBLE);
             if(!fullscreen){playerBox.setLayoutParams(new LinearLayout.LayoutParams(-1,-2));video.setLayoutParams(new LinearLayout.LayoutParams(-1,px(185)));resizePlayer();render();}
             outer.setPadding(px(10),px(8),px(10),px(8));outer.requestApplyInsets();video.setUseController(true);
-            if(player==null)playerBox.setVisibility(View.GONE);
+            configurePlaybackUi();if(player==null)playerBox.setVisibility(View.GONE);
         }
     }
     @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);resizePlayer();}
@@ -282,7 +295,7 @@ public class MainActivity extends Activity {
         worker.submit(()->{
             try{GuideCore.Guide parsed=operation.call();store.writeGuide(parsed);runOnUiThread(()->{
                 busy=false;if(isDestroyed()||isFinishing())return;guide=parsed;lastGuideUrl=url;
-                if(filter.equals("TV ao vivo")&&!fullscreen&&!pipMode)render();else refreshGuideLabels();
+                if((filter.equals("TV ao vivo")||filter.equals("Agenda"))&&!fullscreen&&!pipMode)render();else refreshGuideLabels();
                 message("Guia atualizado: "+guide.programmeCount+" programas. Não foram adicionadas fontes de vídeo.");
             });}catch(Exception ex){runOnUiThread(()->{busy=false;if(!isDestroyed())message("Guia não importado: confira arquivo, horários, limite de 8 MB e conexão. O guia anterior foi preservado.");});}
         });
@@ -460,7 +473,8 @@ public class MainActivity extends Activity {
             hero.addView(text(featured.category,14,ACCENT,true));hero.addView(text(featured.name,26,TEXT,true));
             add(hero,button(featured.position>0?"Continuar assistindo":"Assistir",()->choose(featured)));
         }
-        for(String group:new String[]{"Continuar","Filmes","Séries","TV ao vivo","Favoritos"}){
+        LinearLayout shortcuts=scrollingRow(catalog);add(shortcuts,button("Agenda ao vivo",()->select("Agenda")));add(shortcuts,button("Rádios",()->select("Rádios")));add(shortcuts,button("Esportes",()->select("Esportes")));
+        for(String group:new String[]{"Continuar","Filmes","Séries","TV ao vivo","Rádios","Favoritos"}){
             List<LibraryCore.Entry> rows=LibraryCore.search(entries,group,"");if(rows.isEmpty())continue;
             TextView heading=text(group.equals("Continuar")?"Continuar assistindo":group.equals("Favoritos")?"Minha lista":group,20,TEXT,true);heading.setPadding(0,px(16),0,px(7));catalog.addView(heading);
             LinearLayout shelf=scrollingRow(catalog);
@@ -475,9 +489,11 @@ public class MainActivity extends Activity {
         if(catalog==null)return;
         updateProfileLabel();
         boolean home=filter.equals("Início");
-        if(!fullscreen&&!pipMode){search.setVisibility(home?View.GONE:View.VISIBLE);filterScroll.setVisibility(home?View.GONE:View.VISIBLE);total.setVisibility(home?View.GONE:View.VISIBLE);}
+        if(!fullscreen&&!pipMode){search.setVisibility(home?View.GONE:View.VISIBLE);filterScroll.setVisibility(home||filter.equals("Agenda")?View.GONE:View.VISIBLE);total.setVisibility(home?View.GONE:View.VISIBLE);}
         for(int i=0;i<primaryNav.getChildCount();i++){View v=primaryNav.getChildAt(i);if(v instanceof Button){boolean active=filter.equals(v.getTag());bStyle((Button)v,active);v.setSelected(active);}}
         guideLabels.clear();liveGuideInfo=null;groupButton=null;sortButton=null;catalog.removeAllViews();if(home){renderHome();return;}
+        search.setHint(filter.equals("Agenda")?"Buscar programação":"Buscar na biblioteca");
+        if(filter.equals("Agenda")){renderAgenda();return;}
         List<LibraryCore.Entry> rows=LibraryCore.search(entries,filter,search.getText().toString());
         if(filter.equals("TV ao vivo")){renderLiveControls();rows=LibraryCore.organizeChannels(rows,liveGroup,liveFavoritesFirst);}
         total.setText((filter.equals("Favoritos")?"Minha lista":filter)+" • "+rows.size()+" fontes");
@@ -500,6 +516,30 @@ public class MainActivity extends Activity {
             Button more=button("···",()->entryMenu(e));more.setContentDescription("Gerenciar "+e.name);add(row,more);catalog.addView(row,line);
         }
         if(rows.size()>until)add(catalog,button("Mostrar mais",()->{visibleLimit+=80;render();}));
+    }
+    private void renderAgenda(){
+        long now=System.currentTimeMillis();
+        LinearLayout options=scrollingRow(catalog);
+        for(String mode:new String[]{"Todos","Agora","Esportes"}){
+            Button b=button(mode,()->{agendaMode=mode;visibleLimit=80;render();});b.setSelected(mode.equals(agendaMode));add(options,b);
+        }
+        add(options,button("Atualizar horários",this::render));
+        if(!profileState.restricted())add(options,button("Importar guia",this::guideDialog));
+        List<AgendaCore.Event> events=AgendaCore.list(entries,guide,now,agendaMode,search.getText().toString());
+        total.setText("Agenda • "+events.size()+" programas nas próximas 24h");
+        if(events.isEmpty()){catalog.addView(text(guide.programmeCount==0?(profileState.restricted()?"Nenhuma programação disponível neste perfil.":"Importe um guia XMLTV autorizado para montar a agenda."):"Não há programas correspondentes nos seus canais.",16,MUTED,false));return;}
+        int limit=Math.min(visibleLimit,events.size());
+        for(int k=0;k<limit;k++){
+            AgendaCore.Event event=events.get(k);GuideCore.Programme p=event.programme;
+            LinearLayout row=horizontal();row.setBackground(shape(0xff111c29,0,0));row.setPadding(px(8),px(8),px(8),px(8));
+            LinearLayout detail=new LinearLayout(this);detail.setOrientation(LinearLayout.VERTICAL);
+            detail.addView(text((event.active(now)?"AGORA • ":"")+guideTime(p.start)+" – "+guideTime(p.end),12,event.active(now)?ACCENT:MUTED,true));
+            TextView heading=text(p.title,17,TEXT,true);heading.setMaxLines(2);heading.setEllipsize(TextUtils.TruncateAt.END);detail.addView(heading);
+            TextView channel=text(event.channel.name,13,MUTED,false);channel.setMaxLines(1);channel.setEllipsize(TextUtils.TruncateAt.END);detail.addView(channel);
+            row.addView(detail,new LinearLayout.LayoutParams(0,-2,1));add(row,button("Abrir canal",()->choose(event.channel)));
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=px(5);catalog.addView(row,lp);
+        }
+        if(events.size()>limit)add(catalog,button("Mostrar mais",()->{visibleLimit+=80;render();}));
     }
     private void bStyle(Button b,boolean active){b.setTextColor(active?ACCENT:TEXT);}
     private void message(String s){if(status!=null)status.setText(s);}
@@ -673,12 +713,12 @@ public class MainActivity extends Activity {
     }
     private void createPlayer(boolean allowHttp,boolean qa){
         allowHttpForCurrent=allowHttp;qaMode=qa;
-        DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setUserAgent("UltraTV-Android/0.68")
+        DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setUserAgent("UltraTV-Android/0.69")
             .setAllowCrossProtocolRedirects(false).setConnectTimeoutMs(10000).setReadTimeoutMs(15000);
         DefaultDataSource.Factory regular=new DefaultDataSource.Factory(this,http);
         ResolvingDataSource.Factory secure=new ResolvingDataSource.Factory(regular,spec->{
             String u=spec.uri.toString();
-            if(qaMode&&u.startsWith("asset:///media/"))return spec;
+            if(qaMode&&(u.startsWith("asset:///media/")||u.equals("asset:///radio/qa.wav")))return spec;
             if(!LibraryCore.permitted(u,allowHttpForCurrent))throw new IOException("Fonte ou segmento não autorizado");
             return spec;
         });
@@ -690,10 +730,12 @@ public class MainActivity extends Activity {
                 if(player==null)return;
                 if(state==Player.STATE_BUFFERING)message("Carregando transmissão…");
                 if(state==Player.STATE_READY){message(player.getPlayWhenReady()?"Reproduzindo":"Pausado");if(player.getDuration()>0&&startPosition>player.getDuration()-2000)player.seekTo(0);startPosition=0;}
-                if(state==Player.STATE_ENDED&&!endedHandled){endedHandled=true;if(!qaMode&&current!=null){current.position=0;persist();}message("Reprodução concluída.");if(!qaMode&&!pipMode)nextEpisode();}
+                updateRadioToggle();
+                if(state==Player.STATE_ENDED&&!endedHandled){endedHandled=true;if(!qaMode&&current!=null){current.position=0;persist();}message("Reprodução concluída.");if(!qaMode&&!pipMode&&current!=null&&"Séries".equals(current.category))nextEpisode();}
             }
             @Override public void onRenderedFirstFrame(){frameRendered=true;}
-            @Override public void onIsPlayingChanged(boolean playing){if(playing){activeStarted=true;message("Reproduzindo");}}
+            @Override public void onIsPlayingChanged(boolean playing){if(playing){activeStarted=true;message("Reproduzindo");}updateRadioToggle();}
+            @Override public void onPlayWhenReadyChanged(boolean playWhenReady,int reason){updateRadioToggle();}
             @Override public void onPlayerError(PlaybackException error){message("Falha no player. Verifique rede, fonte ou formato.");if(foreground&&player!=null&&player.getPlayWhenReady())scheduleRetry();}
         });
     }
@@ -701,12 +743,12 @@ public class MainActivity extends Activity {
         if(switchingProfile||!profilesReadable||profileState.restricted()&&(qa||!entries.contains(e)||!LibraryCore.permitted(e.url,false))){message("Fonte não autorizada neste perfil.");return;}
         if(!qa&&!LibraryCore.permitted(e.url,http)){message("Fonte inválida.");return;}
         stop(false);generation++;current=e;startPosition=Math.max(0,pos);qaMode=qa;activeStarted=false;frameRendered=false;endedHandled=false;retry=0;lastSaved=-1;lastProgress=0;stallSince=SystemClock.elapsedRealtime();healthySince=0;
-        playerBox.setVisibility(View.VISIBLE);title.setText(e.name);createPlayer(http,qa);
+        playerBox.setVisibility(View.VISIBLE);title.setText(e.name);configurePlaybackUi();createPlayer(http,qa);
         MediaItem.Builder item=new MediaItem.Builder().setUri(Uri.parse(e.url));
         String kind="auto".equals(e.format)?LibraryCore.format(e.url):e.format;
         if("hls".equals(kind))item.setMimeType(MimeTypes.APPLICATION_M3U8);
         if("dash".equals(kind))item.setMimeType(MimeTypes.APPLICATION_MPD);
-        player.setMediaItem(item.build(),startPosition);player.prepare();player.play();video.requestFocus();
+        player.setMediaItem(item.build(),startPosition);player.prepare();player.play();if(radio())radioToggle.requestFocus();else video.requestFocus();
     }
     private void remember(boolean force){
         if(qaMode||player==null||current==null||!activeStarted||!entries.contains(current)||player.isCurrentMediaItemLive()||player.getPlaybackState()==Player.STATE_ENDED||endedHandled)return;
@@ -718,7 +760,7 @@ public class MainActivity extends Activity {
     private void stop(boolean refresh){
         remember(true);if(fullscreen)toggleFullscreen();generation++;retryScheduled=false;waitingNetwork=false;
         if(player!=null){ExoPlayer old=player;player=null;video.setPlayer(null);old.release();}
-        current=null;qaMode=false;allowHttpForCurrent=false;activeStarted=false;frameRendered=false;
+        current=null;qaMode=false;allowHttpForCurrent=false;activeStarted=false;frameRendered=false;configurePlaybackUi();
         if(playerBox!=null)playerBox.setVisibility(View.GONE);
         if(refresh){render();message("Reprodução encerrada.");focusPrimary();}
     }
@@ -774,7 +816,9 @@ public class MainActivity extends Activity {
             player.setTrackSelectionParameters(p.build());message(heading+": "+names.get(index));
         }).setNegativeButton("Fechar",null).show();
     }
-    private void qaDialog(){new AlertDialog.Builder(this).setTitle("Teste com mídia sintética").setItems(new String[]{"MP4 local","HLS duas qualidades","DASH local"},(d,n)->startQa(n)).setNegativeButton("Fechar",null).show();}
+    private void qaDialog(){new AlertDialog.Builder(this).setTitle("Teste com mídia sintética").setItems(new String[]{"MP4 local","HLS duas qualidades","DASH local","Rádio local"},(d,n)->{if(n==3)startQaRadio();else startQa(n);}).setNegativeButton("Fechar",null).show();}
+    void startQaRadio(){start(new LibraryCore.Entry("Rádio QA","asset:///radio/qa.wav","","Rádios","file",""),0,false,true);}
+    boolean qaAudioPlaying(){return player!=null&&radio()&&player.isPlaying()&&player.getCurrentPosition()>250&&player.getCurrentTracks().isTypeSelected(C.TRACK_TYPE_AUDIO);}
     void startQa(int n){
         String[] path={"qa.mp4","hls/master.m3u8","dash/manifest.mpd"},format={"file","hls","dash"};
         if(n<0||n>=path.length)return;start(new LibraryCore.Entry("UltraTV QA "+format[n],"asset:///media/"+path[n],"","Filmes",format[n],""),0,false,true);

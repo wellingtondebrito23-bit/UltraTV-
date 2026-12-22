@@ -1,4 +1,4 @@
-# UltraTV Android / Android TV 0.68-alpha
+# UltraTV Android / Android TV 0.69-alpha
 Aplicativo nativo independente para Android 6+ (alvo 35), Google TV e Android TV, com player AndroidX Media3. A interface usa foco direcional, navegação por toque, tela cheia e launcher de TV. Não depende de uma WebView nem de uma conta de streaming própria. Nenhuma lista comercial ou conteúdo protegido de terceiros está incluído. O servidor web 0.64 permanece separado e não é modificado.
 
 ## Compilação
@@ -8,9 +8,14 @@ bash scripts/test-core.sh
 bash scripts/generate-media.sh
 gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
 ```
-APK experimental: app/build/outputs/apk/debug/app-debug.apk (UltraTV QA 0.68, pacote separado .qa068). Pode coexistir com os APKs 0.63 a 0.67; cada compilação debug pode usar certificado diferente, portanto ainda não é atualização assinada estável. Não é uma versão de distribuição assinada para produção. A workflow GitHub Actions executa os testes puros, restaura por hash SHA-256 as mídias sintéticas da compilação 0.63 aprovada, ou as gera com FFmpeg em caso de indisponibilidade; compila e executa a instrumentação no Android 35. Na branch pública entram apenas código, recursos originais e instruções; o runner recupera somente os 20 arquivos originais de laboratório de um artefato anterior (cache verificado) ou gera novos. A instalação alternativa do FFmpeg tem tempo limite. Em aparelho/emulador conectado: `gradle :app:connectedDebugAndroidTest`.
+APK experimental: app/build/outputs/apk/debug/app-debug.apk (UltraTV QA 0.69, pacote separado .qa069). Pode coexistir com os APKs 0.63 a 0.68; cada compilação debug pode usar certificado diferente, portanto ainda não é atualização assinada estável. Não é uma versão de distribuição assinada para produção. A workflow GitHub Actions executa os testes puros, restaura por hash SHA-256 as mídias sintéticas da compilação 0.63 aprovada, ou as gera com FFmpeg em caso de indisponibilidade; compila e executa a instrumentação no Android 35. Na branch pública entram apenas código, recursos originais e instruções; o runner recupera somente os 20 arquivos originais de laboratório de um artefato anterior (cache verificado) ou gera novos. A instalação alternativa do FFmpeg tem tempo limite. Em aparelho/emulador conectado: `gradle :app:connectedDebugAndroidTest`.
 
 ## Nesta revisão
+- Agenda de TV ao vivo de 24 horas, construída somente a partir de canais da biblioteca ativa e do XMLTV correspondente; filtros Agora / Esportes / Todos, pesquisa e abertura do canal. Mostra até 200 programas. Canais duplicados pelo mesmo ID priorizam a variante favorita. Não fornece eventos, listas nem mídia de terceiros.
+- Área de rádios e player de áudio separado, com pausa, reprodução e seleção de faixas. Atalhos no início do celular e abas adicionais na navegação de TV. O áudio WAV sintético é gerado na CI, não é uma emissora.
+- Núcleo experimental de sincronização nativa (sem interface de rede nesta revisão): envelope AES-GCM, código aleatório de 256 bits, cofre separado do formato web, limite de 1 MB e proteção contra revisões antigas. O servidor privado não admite APKs sem autenticação adequada; nenhuma credencial técnica foi embutida.
+- CI autoriza cache de dependências da branch de QA e usa somente endpoints oficiais HTTPS do Maven Central, com uma retentativa limitada.
+
 - Perfis locais (até 8) com biblioteca, favoritos, progresso e guia independentes, cifrados por Android Keystore. O perfil Principal mantém o caminho e o formato anterior. PIN do responsável com 6–12 dígitos, PBKDF2, salt aleatório e bloqueio progressivo persistido. Perfil restrito recebe somente fontes HTTPS escolhidas explicitamente pelo responsável: não importa fontes, backups ou guias, nem sai do perfil sem PIN. Não deduz classificação etária nem garante conteúdo adequado em transmissões que mudam; não substitui o controle parental do aparelho. Funcionalidade protegida disponível a partir do Android 8. Não há recuperação do PIN nem sincronização de perfis nesta revisão. O backup portátil inclui somente a biblioteca do perfil ativo não restrito.
 
 - Indexação binária de horários e deduplicação de programas idênticos. Teste local sintético de 10 mil programas; a bancada não equivale a um benchmark em Smart TV.
