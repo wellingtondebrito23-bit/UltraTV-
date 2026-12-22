@@ -35,6 +35,11 @@ public class MainActivity extends Activity {
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final ExecutorService artworkWorker=new ThreadPoolExecutor(1,1,0L,TimeUnit.MILLISECONDS,new ArrayBlockingQueue<Runnable>(32),new ThreadPoolExecutor.DiscardOldestPolicy());
     private ArtworkPending artworkPending;
+    private String syncOrigin="",syncCode="";
+    private final LinkedHashMap<String,Long> knownSync=new LinkedHashMap<>();
+    private void clearSync(){syncCode="";syncOrigin="";knownSync.clear();}
+    private void markSync(String key,long revision){if(knownSync.size()>=32&&!knownSync.containsKey(key))knownSync.remove(knownSync.keySet().iterator().next());knownSync.put(key,revision);}
+
     private static final class ArtworkPending{
         final String id,profile,synopsis;
         ArtworkPending(String id,String profile,String synopsis){this.id=id;this.profile=profile;this.synopsis=synopsis;}
@@ -473,7 +478,7 @@ public class MainActivity extends Activity {
                 if(next.restricted())for(Iterator<LibraryCore.Entry> it=rows.iterator();it.hasNext();)if(!LibraryCore.permitted(it.next().url,false))it.remove();
                 GuideCore.Guide loaded;try{loaded=targetStore.readGuide();}catch(Exception e){loaded=GuideCore.empty();}
                 final GuideCore.Guide newGuide=loaded;profileMetaStore.writeProfiles(next);
-                runOnUiThread(()->{busy=false;switchingProfile=false;if(isDestroyed())return;stop(false);profileState=next;store=targetStore;entries.clear();entries.addAll(rows);invalidateCatalog();guide=newGuide;writable=true;liveGroup=null;lastGuideUrl=null;select("Início");focusPrimary();message("Perfil ativo: "+next.current().name);});
+                runOnUiThread(()->{busy=false;switchingProfile=false;if(isDestroyed())return;stop(false);clearSync();profileState=next;store=targetStore;entries.clear();entries.addAll(rows);invalidateCatalog();guide=newGuide;writable=true;liveGroup=null;lastGuideUrl=null;select("Início");focusPrimary();message("Perfil ativo: "+next.current().name);});
             }catch(Exception e){runOnUiThread(()->{busy=false;switchingProfile=false;if(!isDestroyed())message("Perfil indisponível. Troca cancelada; dados anteriores preservados.");});}
         });
     }
@@ -481,10 +486,110 @@ public class MainActivity extends Activity {
         if(switchingProfile||busy){message("Conclua a operação em andamento.");return;}
         if(!profilesReadable){message("Perfis indisponíveis. Os registros não foram alterados.");return;}
         if(profileState.restricted()){profileMenu();return;}
-        String[] actions={"Adicionar fonte","Importar M3U","Lista HTTPS","Continuar assistindo","Exportar backup cifrado","Restaurar backup cifrado","Guia eletrônico de programação","Perfis e controle familiar","Testes do aparelho","Importar lista extensa"};
+        String[] actions={"Adicionar fonte","Importar M3U","Lista HTTPS","Continuar assistindo","Exportar backup cifrado","Restaurar backup cifrado","Guia eletrônico de programação","Perfis e controle familiar","Testes do aparelho","Importar lista extensa","Sincronizar aparelhos"};
         new AlertDialog.Builder(this).setTitle("Configurações").setItems(actions,(d,n)->{
-            switch(n){case 0:addDialog();break;case 1:openFile();break;case 2:remoteDialog();break;case 3:select("Continuar");break;case 4:backupDialog(true);break;case 5:backupDialog(false);break;case 6:guideDialog();break;case 7:profileMenu();break;case 8:qaDialog();break;case 9:largeDialog();break;}
+            switch(n){case 0:addDialog();break;case 1:openFile();break;case 2:remoteDialog();break;case 3:select("Continuar");break;case 4:backupDialog(true);break;case 5:backupDialog(false);break;case 6:guideDialog();break;case 7:profileMenu();break;case 8:qaDialog();break;case 9:largeDialog();break;case 10:syncDialog();break;}
         }).setNegativeButton("Fechar",null).show();
+    }
+    private void syncDialog(){
+        if(busy||!admin())return;
+        if(Build.VERSION.SDK_INT<26){message("Sincronização cifrada requer Android 8 ou superior.");return;}
+        LinearLayout body=dialogBody();body.addView(text("Use a mesma origem HTTPS e o mesmo código no celular e na TV. O cofre recebe apenas a biblioteca criptografada (até 1 MB).",14,MUTED,false));
+        EditText server=field("https://servidor-autorizado",false);server.setText(syncOrigin);server.setSaveEnabled(false);body.addView(server);
+        EditText code=field("Código de sincronização (43 caracteres)",true);code.setText(syncCode);code.setSaveEnabled(false);code.setFilters(new InputFilter[]{new InputFilter.LengthFilter(64)});body.addView(code);
+        CheckBox show=new CheckBox(this);show.setText("Mostrar código");show.setTextColor(TEXT);show.setOnCheckedChangeListener((v,checked)->{code.setTransformationMethod(checked?null:android.text.method.PasswordTransformationMethod.getInstance());code.setSelection(code.length());});body.addView(show);
+        add(body,button("Gerar novo código",()->{code.setText(NativeSyncCodec.newCode());show.setChecked(true);}));
+        Button erase=button("Excluir cofre remoto",()->{});add(body,erase);
+        ScrollView scroll=new ScrollView(this);scroll.addView(body);
+        AlertDialog dlg=new AlertDialog.Builder(this).setTitle("Sincronizar aparelhos").setView(scroll).setNegativeButton("Fechar",null).setNeutralButton("Receber",null).setPositiveButton("Enviar",null).create();
+        dlg.setOnShowListener(d->{
+            dlg.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{if(captureSync(server,code)){dlg.dismiss();receiveSync();}});
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{if(captureSync(server,code)){dlg.dismiss();confirmSyncSend();}});
+            erase.setOnClickListener(v->{if(captureSync(server,code)){dlg.dismiss();confirmSyncDelete();}});
+        });dlg.show();
+    }
+    private boolean captureSync(EditText server,EditText code){
+        String origin=NativeSyncHttp.origin(server.getText().toString());
+        if(origin==null){server.setError("Informe uma origem HTTPS sem caminho, usuário ou senha.");return false;}
+        String entered=code.getText().toString().trim();
+        try(NativeSyncCodec.Material material=NativeSyncCodec.material(entered)){if(material.id.length()!=64)throw new IllegalArgumentException();}
+        catch(Exception e){code.setError("Informe o código completo de 43 caracteres.");return false;}
+        syncOrigin=origin;syncCode=entered;return true;
+    }
+    private String syncKey(String profile,String base,String id){return profile+"|"+base+"|"+id;}
+    private String syncError(Exception e){
+        if(e instanceof NativeSyncHttp.Failure)return e.getMessage();
+        if(e instanceof IllegalStateException)return "Receba e revise a versão remota antes de enviar.";
+        return "Não foi possível concluir a sincronização. Confira HTTPS, código, tamanho e servidor; sua biblioteca foi preservada.";
+    }
+    private void confirmSyncSend(){
+        if(!admin()||busy)return;
+        new AlertDialog.Builder(this).setTitle("Enviar biblioteca cifrada")
+            .setMessage("Enviar as fontes, favoritos e progresso deste perfil para a origem informada? Use somente fontes autorizadas. O código nunca é enviado; capas, sinopses, PINs e guia não seguem. Um cofre existente só pode ser atualizado após a revisão ser recebida.")
+            .setNegativeButton("Cancelar",null).setPositiveButton("Enviar",(d,n)->sendSync()).show();
+    }
+    private void confirmSyncDelete(){
+        if(!admin()||busy)return;
+        new AlertDialog.Builder(this).setTitle("Excluir cofre remoto").setMessage("Excluir somente a cópia cifrada deste cofre no servidor? As bibliotecas locais serão preservadas. Crie um novo código antes de sincronizar novamente.")
+            .setNegativeButton("Cancelar",null).setPositiveButton("Excluir cofre",(d,n)->deleteSync()).show();
+    }
+    private void deleteSync(){
+        if(!admin()||busy)return;
+        String base=syncOrigin,secret=syncCode,profile=profileState.active;busy=true;message("Excluindo cofre remoto…");
+        worker.submit(()->{
+            try(NativeSyncCodec.Material material=NativeSyncCodec.material(secret)){
+                String key=syncKey(profile,base,material.id);NativeSyncHttp.Remote remote=NativeSyncHttp.get(base,material);
+                if(remote.revision>0)NativeSyncHttp.delete(base,material,remote.revision);
+                runOnUiThread(()->{busy=false;if(!isDestroyed()&&profile.equals(profileState.active)){knownSync.remove(key);syncCode="";message("Cofre remoto ausente. A biblioteca local foi preservada.");}});
+            }catch(Exception e){runOnUiThread(()->{busy=false;if(!isDestroyed())message(syncError(e));});}
+        });
+    }
+    private void sendSync(){
+        if(!admin()||busy)return;
+        remember(true);String base=syncOrigin,secret=syncCode,profile=profileState.active;List<LibraryCore.Entry> snapshot=new ArrayList<>();
+        for(LibraryCore.Entry e:entries)snapshot.add(NativeSyncMerge.copy(e));
+        Map<String,Long> known=new HashMap<>(knownSync);busy=true;message("Enviando biblioteca criptografada…");
+        worker.submit(()->{
+            try(NativeSyncCodec.Material material=NativeSyncCodec.material(secret)){
+                String key=syncKey(profile,base,material.id);NativeSyncHttp.Remote remote=NativeSyncHttp.get(base,material);
+                long expected=NativeSyncCodec.expectedRevision(remote.revision,known.get(key));
+                long written=NativeSyncHttp.put(base,material,snapshot,expected);
+                runOnUiThread(()->{busy=false;if(!isDestroyed()&&profile.equals(profileState.active)){markSync(key,written);message("Cofre enviado. Revisão "+written+".");}});
+            }catch(Exception e){runOnUiThread(()->{busy=false;if(!isDestroyed())message(syncError(e));});}
+        });
+    }
+    private void receiveSync(){
+        if(!admin()||busy)return;
+        String base=syncOrigin,secret=syncCode,profile=profileState.active;busy=true;message("Recebendo biblioteca cifrada…");
+        worker.submit(()->{
+            try(NativeSyncCodec.Material material=NativeSyncCodec.material(secret)){
+                String key=syncKey(profile,base,material.id);NativeSyncHttp.Remote remote=NativeSyncHttp.get(base,material);
+                runOnUiThread(()->{
+                    busy=false;if(isDestroyed()||!foreground||!profile.equals(profileState.active)||!admin())return;
+                    if(remote.revision==0){message("Nenhum cofre encontrado. Envie a biblioteca do outro aparelho primeiro.");return;}
+                    try{reviewSync(remote,key,profile);}catch(Exception e){message("A mesclagem excede o limite ou a biblioteca é inválida. Nenhuma fonte foi alterada.");}
+                });
+            }catch(Exception e){runOnUiThread(()->{busy=false;if(!isDestroyed())message(syncError(e));});}
+        });
+    }
+    private void reviewSync(NativeSyncHttp.Remote remote,String key,String profile)throws IOException{
+        NativeSyncMerge.Plan p=NativeSyncMerge.merge(entries,remote.rows,false);
+        NativeSyncMerge.Plan states=NativeSyncMerge.merge(entries,remote.rows,true);
+        new AlertDialog.Builder(this).setTitle("Revisar cofre • revisão "+remote.revision)
+            .setMessage(p.added+" novas fontes • "+p.duplicates+" já cadastradas • "+p.http+" novas HTTP.\n"+states.changed+" fontes possuem favoritos/progresso diferentes.\nNenhuma fonte local será apagada. Confirme somente se possui autorização para as fontes recebidas.")
+            .setNegativeButton("Cancelar",null)
+            .setNeutralButton("Estado remoto",(d,n)->applySync(remote,key,profile,true))
+            .setPositiveButton("Preservar local",(d,n)->applySync(remote,key,profile,false)).show();
+    }
+    private void applySync(NativeSyncHttp.Remote remote,String key,String profile,boolean preferRemote){
+        if(busy||!profile.equals(profileState.active)||!admin())return;
+        stop(false);
+        try{
+            NativeSyncMerge.Plan p=NativeSyncMerge.merge(entries,remote.rows,preferRemote);
+            store.write(p.rows);entries.clear();entries.addAll(p.rows);invalidateCatalog();markSync(key,remote.revision);select("Todos");
+            message("Sincronização concluída: "+p.added+" novas fontes, "+p.changed+" estados atualizados.");
+        }catch(Exception e){message("Não foi possível salvar a mesclagem; a biblioteca anterior foi preservada.");}
     }
     private void select(String target){
         filter=target;selectedSeries=null;selectedSeason=0;selectedTitle=null;catalogGroup=null;visibleLimit=80;search.setText("");handler.removeCallbacks(refreshCatalog);search.clearFocus();render();libraryScroll.scrollTo(0,0);
@@ -996,7 +1101,7 @@ public class MainActivity extends Activity {
     }
     private void createPlayer(boolean allowHttp,boolean qa){
         allowHttpForCurrent=allowHttp;qaMode=qa;
-        DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setUserAgent("UltraTV-Android/0.73")
+        DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setUserAgent("UltraTV-Android/0.74")
             .setAllowCrossProtocolRedirects(false).setConnectTimeoutMs(10000).setReadTimeoutMs(15000);
         DefaultDataSource.Factory regular=new DefaultDataSource.Factory(this,http);
         ResolvingDataSource.Factory secure=new ResolvingDataSource.Factory(regular,spec->{
@@ -1113,5 +1218,5 @@ public class MainActivity extends Activity {
     @Override protected void onStart(){super.onStart();foreground=true;refreshGuideLabels();}
     @Override protected void onStop(){foreground=false;if(player!=null){remember(true);player.pause();}super.onStop();}
     @Override public void onBackPressed(){if(fullscreen){toggleFullscreen();return;}if(player!=null){stop(true);return;}if(selectedTitle!=null||selectedSeries!=null){backCatalog();return;}super.onBackPressed();}
-    @Override protected void onDestroy(){clearBackupPass();handler.removeCallbacksAndMessages(null);stop(false);worker.shutdownNow();artworkWorker.shutdownNow();artworkPending=null;super.onDestroy();}
+    @Override protected void onDestroy(){clearBackupPass();clearSync();handler.removeCallbacksAndMessages(null);stop(false);worker.shutdownNow();artworkWorker.shutdownNow();artworkPending=null;super.onDestroy();}
 }

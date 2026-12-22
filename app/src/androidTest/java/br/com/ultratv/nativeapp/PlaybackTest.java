@@ -193,6 +193,20 @@ public class PlaybackTest {
         if(v instanceof android.widget.ImageView&&"Capa personalizada".contentEquals(v.getContentDescription()==null?"":v.getContentDescription()))return v.isShown()&&((android.widget.ImageView)v).getDrawable()!=null;
         if(v instanceof android.view.ViewGroup){android.view.ViewGroup g=(android.view.ViewGroup)v;for(int i=0;i<g.getChildCount();i++)if(coverVisible(g.getChildAt(i)))return true;}return false;
     }
+    @Test public void syncCodecAndMergeOnAndroid() throws Exception{
+        String code=NativeSyncCodec.newCode();
+        LibraryCore.Entry local=new LibraryCore.Entry("Fonte local QA","https://example.test/sync-local","QA","Filmes","file","local");
+        LibraryCore.Entry remote=new LibraryCore.Entry("Fonte remota QA","https://example.test/sync-local","QA","Filmes","file","remote");remote.favorite=true;remote.position=24000;
+        LibraryCore.Entry newSource=new LibraryCore.Entry("Fonte nova QA","https://example.test/sync-new","QA","Séries","auto","remote");
+        try(NativeSyncCodec.Material first=NativeSyncCodec.material(code);NativeSyncCodec.Material second=NativeSyncCodec.material(code)){
+            byte[] payload=NativeSyncCodec.pack(java.util.Arrays.asList(remote,newSource));NativeSyncCodec.Envelope envelope=NativeSyncCodec.seal(first,payload);
+            java.util.List<LibraryCore.Entry> received=NativeSyncCodec.unpack(NativeSyncCodec.open(second,envelope));
+            NativeSyncMerge.Plan localState=NativeSyncMerge.merge(java.util.Collections.singletonList(local),received,false),remoteState=NativeSyncMerge.merge(java.util.Collections.singletonList(local),received,true);
+            assertEquals(1,localState.added);assertFalse(localState.rows.get(0).favorite);assertEquals(0L,localState.rows.get(0).position);
+            assertEquals(1,remoteState.changed);assertTrue(remoteState.rows.get(0).favorite);assertEquals(24000L,remoteState.rows.get(0).position);assertEquals("Fonte local QA",remoteState.rows.get(0).name);
+            assertFalse(local.favorite);assertNull(NativeSyncHttp.origin("http://example.test"));assertEquals("https://example.test",NativeSyncHttp.origin("https://example.test/"));
+        }
+    }
     @Test public void artworkEncryptedAndRendered() throws Exception {
         android.content.Context ctx=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getTargetContext();
         SecureLibrary store=new SecureLibrary(ctx);java.util.List<LibraryCore.Entry> before=store.read();
