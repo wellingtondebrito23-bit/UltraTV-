@@ -143,6 +143,32 @@ public class PlaybackTest {
             System.out.println("PIP_ENTRY_AND_PLAYBACK_PASS");
         }
     }
+    @Test public void restrictedProfileIsolationOnAndroid() throws Exception {
+        android.content.Context ctx=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getTargetContext();
+        SecureLibrary owner=new SecureLibrary(ctx);ProfileCore.State previous=owner.readProfiles();
+        java.util.List<LibraryCore.Entry> original=owner.read();
+        char[] pin="629405".toCharArray();ProfileCore.State state=ProfileCore.setPin(ProfileCore.initial(),pin,false);
+        state=ProfileCore.add(state,"Perfil QA restrito",true,true);String child=state.profiles.get(1).id;
+        ProfileCore.State selected=ProfileCore.activate(state,child,false);SecureLibrary childStore=new SecureLibrary(ctx,child);
+        LibraryCore.Entry approved=new LibraryCore.Entry("Canal aprovado QA","https://example.test/approved","","TV ao vivo","auto","qa");
+        LibraryCore.Entry privateSource=new LibraryCore.Entry("Canal privado QA","https://example.test/private","","TV ao vivo","auto","qa");privateSource.favorite=true;
+        try {
+            owner.write(java.util.Arrays.asList(approved,privateSource));childStore.write(java.util.Collections.singletonList(approved));owner.writeProfiles(selected);
+            assertTrue(owner.readProfiles().restricted());assertFalse(ProfileCore.mayManageSources(owner.readProfiles()));
+            assertEquals(2,owner.read().size());assertEquals(1,childStore.read().size());assertFalse(childStore.read().get(0).favorite);
+            ProfileCore.Auth auth=ProfileCore.authenticate(owner.readProfiles(),pin,System.currentTimeMillis());assertTrue(auth.allowed);
+            try{ProfileCore.activate(owner.readProfiles(),ProfileCore.OWNER,false);fail("Troca sem PIN aceita");}catch(SecurityException expected){}
+            try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+                scenario.onActivity(a->{android.view.View root=a.getWindow().getDecorView();assertTrue(containsText(root,"Perfil QA restrito"));
+                    button(root,"TV ao vivo").performClick();assertTrue(containsText(root,"Canal aprovado QA"));assertFalse(containsText(root,"Canal privado QA"));
+                    assertNull(button(root,"Guia EPG"));
+                });
+            }
+        }finally{
+            java.util.Arrays.fill(pin,'\0');owner.write(original);owner.writeProfiles(previous);
+            new java.io.File(ctx.getFilesDir(),"profile-"+child+"-library.v1.enc").delete();
+        }
+    }
     @Test public void decodeMp4(){decodeAndAdvance(0);}
     @Test public void decodeHls(){decodeAndAdvance(1);}
     @Test public void decodeDash(){decodeAndAdvance(2);}

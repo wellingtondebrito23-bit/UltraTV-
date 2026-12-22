@@ -34,7 +34,11 @@ public class MainActivity extends Activity {
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final ArrayList<LibraryCore.Entry> entries=new ArrayList<>();
-    private SecureLibrary store;
+    private SecureLibrary store,profileMetaStore;
+    private ProfileCore.State profileState=ProfileCore.initial();
+    private boolean profilesReadable=true,switchingProfile=false;
+    private String pendingPickerProfile=null;
+    private TextView profileName;
     private GuideCore.Guide guide=GuideCore.empty();
     private final Map<TextView,LibraryCore.Entry> guideLabels=new LinkedHashMap<>();
     private TextView liveGuideInfo;
@@ -64,13 +68,18 @@ public class MainActivity extends Activity {
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);
         isTv=(getResources().getConfiguration().uiMode&Configuration.UI_MODE_TYPE_MASK)==Configuration.UI_MODE_TYPE_TELEVISION;
-        store=new SecureLibrary(this);
-        try{entries.addAll(store.read());}catch(Exception ex){writable=false;}
+        profileMetaStore=new SecureLibrary(this);store=profileMetaStore;
+        try{profileState=profileMetaStore.readProfiles();}catch(Exception ex){profilesReadable=false;writable=false;}
+        if(profilesReadable)try{
+            store=new SecureLibrary(this,profileState.active);entries.addAll(store.read());
+            if(profileState.restricted())for(Iterator<LibraryCore.Entry> it=entries.iterator();it.hasNext();)if(!LibraryCore.permitted(it.next().url,false))it.remove();
+        }catch(Exception ex){writable=false;entries.clear();}
         buildUi();
         if(!writable)message("Biblioteca cifrada indisponível. Alterações bloqueadas para preservar seus dados.");
-        worker.submit(()->{
-            try{GuideCore.Guide cached=store.readGuide();runOnUiThread(()->{
-                if(isFinishing()||isDestroyed())return;
+        final SecureLibrary loadedStore=store;
+        if(profilesReadable)worker.submit(()->{
+            try{GuideCore.Guide cached=loadedStore.readGuide();runOnUiThread(()->{
+                if(isFinishing()||isDestroyed()||store!=loadedStore)return;
                 guide=cached;if(filter.equals("TV ao vivo")&&!fullscreen)refreshGuideLabels();
             });}catch(Exception ex){runOnUiThread(()->{if(!isDestroyed())message("Não foi possível abrir o guia local. Importe outro arquivo; sua biblioteca foi preservada.");});}
         });
@@ -109,6 +118,7 @@ public class MainActivity extends Activity {
         LinearLayout brand=horizontal();TextView logo=text("UltraTV",27,ACCENT,true);brand.addView(logo,new LinearLayout.LayoutParams(0,-2,1));
         add(brand,button("Buscar",()->{select("Todos");search.requestFocus();if(!isTv)((android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(search,android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);}));
         add(brand,button("Configurações",this::settingsDialog));root.addView(brand);
+        profileName=text("",12,ACCENT,true);root.addView(profileName);updateProfileLabel();
         playerBox=new LinearLayout(this);playerBox.setOrientation(LinearLayout.VERTICAL);playerBox.setVisibility(View.GONE);root.addView(playerBox,new LinearLayout.LayoutParams(-1,-2));
         title=text("Reprodução",20,TEXT,true);playerBox.addView(title);
         video=new PlayerView(this);video.setUseController(true);video.setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING);video.setBackgroundColor(Color.BLACK);
@@ -194,7 +204,7 @@ public class MainActivity extends Activity {
         return new java.text.SimpleDateFormat("dd/MM HH:mm",new Locale("pt","BR")).format(new Date(time));
     }
     private String guideSummary(LibraryCore.Entry e,long now){
-        if(guide.programmeCount==0)return "Guia não importado";
+        if(guide.programmeCount==0)return profileState.restricted()?"Guia indisponível neste perfil":"Guia não importado";
         if(guide.match(e)==null)return "Canal sem associação no guia";
         GuideCore.Programme active=guide.now(e,now),next=guide.next(e,now);
         String a=active==null?"Sem programação atual":"Agora: "+active.title+" • até "+guideTime(active.end);
@@ -203,11 +213,11 @@ public class MainActivity extends Activity {
     private void refreshGuideLabels(){
         long time=System.currentTimeMillis();
         for(Map.Entry<TextView,LibraryCore.Entry> e:guideLabels.entrySet())e.getKey().setText(guideSummary(e.getValue(),time));
-        if(liveGuideInfo!=null)liveGuideInfo.setText(guide.programmeCount>0?"Guia importado em "+guideTime(guide.importedAt)+" • horários do aparelho":"Importe um guia XMLTV para visualizar os horários.");
+        if(liveGuideInfo!=null)liveGuideInfo.setText(guide.programmeCount>0?"Guia importado em "+guideTime(guide.importedAt)+" • horários do aparelho":profileState.restricted()?"Guia indisponível neste perfil.":"Importe um guia XMLTV para visualizar os horários.");
     }
     private void renderLiveControls(){
         LinearLayout row=scrollingRow(catalog);
-        add(row,button("Guia EPG",this::guideDialog));
+        if(!profileState.restricted())add(row,button("Guia EPG",this::guideDialog));
         groupButton=button(liveGroup==null?"Todos os grupos":"Grupo: "+(liveGroup.isEmpty()?"Sem grupo":LibraryCore.truncate(liveGroup,28)),this::groupDialog);add(row,groupButton);
         sortButton=button(liveFavoritesFirst?"Favoritos primeiro":"Ordem A–Z",()->{liveFavoritesFirst=!liveFavoritesFirst;render();if(isTv&&sortButton!=null)sortButton.requestFocus();});add(row,sortButton);
         liveGuideInfo=text("",12,MUTED,false);catalog.addView(liveGuideInfo);refreshGuideLabels();
@@ -226,7 +236,8 @@ public class MainActivity extends Activity {
         StringBuilder note=new StringBuilder();
         if(upcoming.isEmpty())note.append(guide.match(e)==null?"Nenhum canal correspondente no guia. Importe o XMLTV ou vincule o identificador correto.":"O guia não contém horários futuros deste canal. Importe uma versão atualizada.");
         else for(GuideCore.Programme p:upcoming){if(note.length()>0)note.append("\n\n");note.append(guideTime(p.start)).append(" – ").append(guideTime(p.end)).append("\n").append(p.title);}
-        new AlertDialog.Builder(this).setTitle("Programação • "+e.name).setMessage(note.toString()).setPositiveButton("Assistir",(d,n)->choose(e)).setNeutralButton("Importar guia",(d,n)->guideDialog()).setNegativeButton("Fechar",null).show();
+        AlertDialog.Builder builder=new AlertDialog.Builder(this).setTitle("Programação • "+e.name).setMessage(note.toString()).setPositiveButton("Assistir",(d,n)->choose(e)).setNegativeButton("Fechar",null);
+        if(!profileState.restricted())builder.setNeutralButton("Importar guia",(d,n)->guideDialog());builder.show();
     }
     private void channelIdDialog(LibraryCore.Entry e){
         if(!admin())return;LinearLayout body=dialogBody();EditText id=field("ID XMLTV (tvg-id)",false);id.setText(e.tvgId);body.addView(id);
@@ -244,8 +255,8 @@ public class MainActivity extends Activity {
         String[] options=lastGuideUrl==null?new String[]{"Importar arquivo XMLTV / GZ","Consultar guia HTTPS"}:new String[]{"Importar arquivo XMLTV / GZ","Consultar guia HTTPS","Atualizar último endereço"};
         new AlertDialog.Builder(this).setTitle(info).setItems(options,(d,n)->{
             if(n==0){
-                try{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("*/*");startActivityForResult(i,GUIDE_PICK);}
-                catch(ActivityNotFoundException ex){message("Seletor indisponível; consulte um guia HTTPS.");}
+                try{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("*/*");pendingPickerProfile=profileState.active;startActivityForResult(i,GUIDE_PICK);}
+                catch(ActivityNotFoundException|SecurityException ex){pendingPickerProfile=null;message("Seletor indisponível; consulte um guia HTTPS.");}
             }else if(n==1)guideRemoteDialog();else if(lastGuideUrl!=null)downloadGuide(lastGuideUrl);
         }).setNegativeButton("Fechar",null).show();
     }
@@ -276,10 +287,150 @@ public class MainActivity extends Activity {
             });}catch(Exception ex){runOnUiThread(()->{busy=false;if(!isDestroyed())message("Guia não importado: confira arquivo, horários, limite de 8 MB e conexão. O guia anterior foi preservado.");});}
         });
     }
+    private void updateProfileLabel(){
+        if(profileName==null)return;
+        profileName.setText(profilesReadable?"Perfil: "+profileState.current().name+(profileState.restricted()?" • restrito":""):"Perfis indisponíveis");
+        profileName.setVisibility(pipMode||fullscreen||profilesReadable&&profileState.profiles.size()==1?View.GONE:View.VISIBLE);
+    }
+    private boolean profileReady(){
+        if(!profilesReadable){message("Perfis indisponíveis; seus dados foram preservados.");return false;}
+        if(Build.VERSION.SDK_INT<26){message("Perfis protegidos exigem Android 8 ou superior.");return false;}
+        if(busy||pendingBackupPass!=null||pendingPickerProfile!=null){message("Conclua a operação em andamento.");return false;}
+        return true;
+    }
+    private void profileMenu(){
+        if(!profileReady())return;
+        if(profileState.restricted()){
+            new AlertDialog.Builder(this).setTitle(profileState.current().name+" • restrito").setMessage("Somente as fontes selecionadas pelo responsável estão disponíveis.")
+                .setPositiveButton("Trocar perfil com PIN",(d,n)->authenticateOwner(()->profileSwitchDialog(true))).setNegativeButton("Fechar",null).show();return;
+        }
+        String[] options=profileState.isOwner()?new String[]{"Trocar perfil","Criar perfil","Definir ou alterar PIN","Selecionar fontes de um perfil restrito"}:new String[]{"Trocar perfil"};
+        new AlertDialog.Builder(this).setTitle("Perfis • "+profileState.current().name).setItems(options,(d,n)->{
+            if(n==0)profileSwitchDialog(false);
+            else if(n==1)authenticateOwner(this::createProfileDialog);
+            else if(n==2)authenticateOwner(this::setPinDialog);
+            else if(n==3)authenticateOwner(this::editRestrictedDialog);
+        }).setNegativeButton("Fechar",null).show();
+    }
+    private EditText pinField(String hint){
+        EditText e=field(hint,true);e.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        e.setSaveEnabled(false);e.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);e.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(12)});return e;
+    }
+    private void protectDialog(AlertDialog d){if(d.getWindow()!=null)d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);}
+    private void authenticateOwner(Runnable onSuccess){
+        if(!profileReady())return;
+        if(!profileState.hasPin()){if(profileState.isOwner())onSuccess.run();else message("PIN do responsável indisponível.");return;}
+        long wait=profileState.blockedUntil-System.currentTimeMillis();
+        if(wait>0){message("Aguarde "+((wait+999)/1000)+" segundos para tentar novamente.");return;}
+        LinearLayout body=dialogBody();EditText pin=pinField("PIN do responsável");body.addView(pin);
+        AlertDialog d=new AlertDialog.Builder(this).setTitle("Confirme o PIN").setView(body).setPositiveButton("Confirmar",null).setNegativeButton("Cancelar",null).create();
+        d.setOnShowListener(dialog->{protectDialog(d);d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            char[] entered=secret(pin);if(entered.length<6){Arrays.fill(entered,'\0');pin.setError("Informe pelo menos 6 dígitos.");return;}
+            d.dismiss();busy=true;ProfileCore.State snapshot=profileState;message("Verificando PIN…");
+            worker.submit(()->{
+                try{ProfileCore.Auth auth=ProfileCore.authenticate(snapshot,entered,System.currentTimeMillis());profileMetaStore.writeProfiles(auth.state);
+                    runOnUiThread(()->{busy=false;if(isDestroyed())return;profileState=auth.state;
+                        if(auth.allowed&&foreground)onSuccess.run();else message(auth.remainingMillis>0?"Tentativas bloqueadas temporariamente.":"PIN incorreto ou operação interrompida.");});
+                }catch(Exception e){runOnUiThread(()->{busy=false;if(!isDestroyed())message("Não foi possível validar o PIN. Nenhum perfil foi trocado.");});}
+                finally{Arrays.fill(entered,'\0');}
+            });
+        });});d.setOnDismissListener(x->pin.setText(""));d.show();
+    }
+    private void setPinDialog(){
+        if(!profileReady()||!profileState.isOwner()||!writable)return;
+        LinearLayout body=dialogBody();EditText pin=pinField("Novo PIN (6 a 12 dígitos)"),confirm=pinField("Repita o PIN");body.addView(pin);body.addView(confirm);
+        body.addView(text("Guarde o PIN. Não há recuperação automática. É uma proteção local, não substitui o controle parental do aparelho.",13,MUTED,false));
+        AlertDialog d=new AlertDialog.Builder(this).setTitle("PIN do responsável").setView(body).setPositiveButton("Salvar PIN",null).setNegativeButton("Cancelar",null).create();
+        d.setOnShowListener(dialog->{protectDialog(d);d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            char[] a=secret(pin),b=secret(confirm);boolean valid=ProfileCore.validPin(a)&&Arrays.equals(a,b);Arrays.fill(b,'\0');
+            if(!valid){Arrays.fill(a,'\0');pin.setError("Use 6 a 12 dígitos, evite sequências e confirme corretamente.");return;}
+            d.dismiss();busy=true;ProfileCore.State snapshot=profileState;message("Protegendo PIN…");
+            worker.submit(()->{try{
+                ProfileCore.State next=ProfileCore.setPin(snapshot,a,true);profileMetaStore.writeProfiles(next);
+                runOnUiThread(()->{busy=false;if(!isDestroyed()){profileState=next;message("PIN protegido e salvo.");}});
+            }catch(Exception e){runOnUiThread(()->{busy=false;if(!isDestroyed())message("Falha ao salvar PIN. O anterior foi preservado.");});}finally{Arrays.fill(a,'\0');}});
+        });});d.setOnDismissListener(x->{pin.setText("");confirm.setText("");});d.show();
+    }
+    private void createProfileDialog(){
+        if(!profileReady()||!profileState.isOwner()||!writable)return;
+        LinearLayout body=dialogBody();EditText name=field("Nome do perfil",false);name.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(32)});body.addView(name);
+        CheckBox restricted=new CheckBox(this);restricted.setText("Perfil restrito (fontes aprovadas)");body.addView(restricted);
+        body.addView(text("Cada perfil tem biblioteca, favoritos e progresso próprios. Para restringir, configure primeiro o PIN.",13,MUTED,false));
+        AlertDialog d=new AlertDialog.Builder(this).setTitle("Criar perfil").setView(body).setPositiveButton("Continuar",null).setNegativeButton("Cancelar",null).create();
+        d.setOnShowListener(x->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            try{
+                ProfileCore.State next=ProfileCore.add(profileState,name.getText().toString(),restricted.isChecked(),true);ProfileCore.Profile created=next.profiles.get(next.profiles.size()-1);
+                d.dismiss();if(created.restricted)chooseApproved(created,next,Collections.emptyList());else createProfile(next,created,Collections.emptyList());
+            }catch(Exception e){name.setError(e.getMessage());}
+        }));d.show();
+    }
+    private void chooseApproved(ProfileCore.Profile target,ProfileCore.State newState,List<LibraryCore.Entry> currentRows){
+        if(!profileReady()||!profileState.isOwner()||!writable)return;
+        ArrayList<LibraryCore.Entry> eligible=new ArrayList<>();for(LibraryCore.Entry e:entries)if(LibraryCore.permitted(e.url,false))eligible.add(e);
+        Set<String> checked=new HashSet<>();for(LibraryCore.Entry e:currentRows)checked.add(e.url);
+        String[] labels=new String[eligible.size()];boolean[] flags=new boolean[eligible.size()];
+        for(int i=0;i<eligible.size();i++){LibraryCore.Entry e=eligible.get(i);labels[i]=e.name+" • "+e.category+(e.group.isEmpty()?"":" • "+e.group)+" • "+Uri.parse(e.url).getHost();flags[i]=checked.contains(e.url);}
+        AlertDialog.Builder builder=new AlertDialog.Builder(this).setTitle("Fontes aprovadas • "+target.name).setNegativeButton("Cancelar",null);
+        if(labels.length==0)builder.setMessage("Não há fontes HTTPS no perfil principal. O perfil restrito ficará vazio.");
+        else builder.setMultiChoiceItems(labels,flags,(d,i,selected)->flags[i]=selected);
+        builder.setPositiveButton("Confirmar seleção",(d,n)->{
+            Set<String> selected=new HashSet<>();for(int i=0;i<eligible.size();i++)if(flags[i])selected.add(eligible.get(i).url);
+            List<LibraryCore.Entry> approved=ProfileCore.approvedSources(eligible,currentRows,selected);
+            if(newState!=null)createProfile(newState,target,approved);else saveApproved(target,approved);
+        }).show();
+    }
+    private void createProfile(ProfileCore.State next,ProfileCore.Profile created,List<LibraryCore.Entry> rows){
+        if(!profileReady()||!profileState.isOwner())return;busy=true;ProfileCore.State previous=profileState;message("Criando biblioteca isolada…");
+        worker.submit(()->{
+            try{profileMetaStore.writeProfiles(previous);new SecureLibrary(this,created.id).write(rows);profileMetaStore.writeProfiles(next);
+                runOnUiThread(()->{busy=false;if(!isDestroyed()){profileState=next;updateProfileLabel();message("Perfil criado: "+created.name);}});
+            }catch(Exception e){runOnUiThread(()->{busy=false;if(!isDestroyed())message("Perfil não criado; bibliotecas anteriores preservadas.");});}
+        });
+    }
+    private void editRestrictedDialog(){
+        if(!profileReady()||!profileState.isOwner()||!writable)return;
+        List<ProfileCore.Profile> allowed=new ArrayList<>();List<String> names=new ArrayList<>();
+        for(ProfileCore.Profile p:profileState.profiles)if(p.restricted){allowed.add(p);names.add(p.name);}
+        if(allowed.isEmpty()){message("Você ainda não criou um perfil restrito.");return;}
+        new AlertDialog.Builder(this).setTitle("Selecionar perfil restrito").setItems(names.toArray(new String[0]),(d,n)->{
+            busy=true;ProfileCore.Profile target=allowed.get(n);worker.submit(()->{
+                try{List<LibraryCore.Entry> rows=new SecureLibrary(this,target.id).read();runOnUiThread(()->{busy=false;if(!isDestroyed()&&foreground)chooseApproved(target,null,rows);});}
+                catch(Exception e){runOnUiThread(()->{busy=false;if(!isDestroyed())message("Biblioteca do perfil indisponível; nenhuma alteração feita.");});}
+            });
+        }).setNegativeButton("Cancelar",null).show();
+    }
+    private void saveApproved(ProfileCore.Profile target,List<LibraryCore.Entry> rows){
+        if(!profileReady()||!profileState.isOwner())return;busy=true;
+        worker.submit(()->{try{new SecureLibrary(this,target.id).write(rows);runOnUiThread(()->{busy=false;if(!isDestroyed())message("Fontes autorizadas atualizadas.");});}
+        catch(Exception e){runOnUiThread(()->{busy=false;if(!isDestroyed())message("Não foi possível atualizar as fontes.");});}});
+    }
+    private void profileSwitchDialog(boolean verified){
+        if(!profileReady())return;
+        List<ProfileCore.Profile> profiles=profileState.profiles;String[] labels=new String[profiles.size()];
+        for(int i=0;i<profiles.size();i++){ProfileCore.Profile p=profiles.get(i);labels[i]=p.name+(p.restricted?" • restrito":"")+(p.id.equals(profileState.active)?" • ativo":"");}
+        new AlertDialog.Builder(this).setTitle("Trocar perfil").setItems(labels,(d,n)->switchProfile(profiles.get(n).id,verified)).setNegativeButton("Fechar",null).show();
+    }
+    private void switchProfile(String target,boolean verified){
+        if(!profileReady()||profileState.active.equals(target))return;
+        final ProfileCore.State next;try{next=ProfileCore.activate(profileState,target,verified);}catch(Exception ex){message("Troca não autorizada.");return;}
+        switchingProfile=true;stop(true);busy=true;message("Abrindo perfil…");SecureLibrary targetStore=new SecureLibrary(this,target);
+        worker.submit(()->{
+            try{
+                List<LibraryCore.Entry> rows=targetStore.read();
+                if(next.restricted())for(Iterator<LibraryCore.Entry> it=rows.iterator();it.hasNext();)if(!LibraryCore.permitted(it.next().url,false))it.remove();
+                GuideCore.Guide loaded;try{loaded=targetStore.readGuide();}catch(Exception e){loaded=GuideCore.empty();}
+                final GuideCore.Guide newGuide=loaded;profileMetaStore.writeProfiles(next);
+                runOnUiThread(()->{busy=false;switchingProfile=false;if(isDestroyed())return;stop(false);profileState=next;store=targetStore;entries.clear();entries.addAll(rows);guide=newGuide;writable=true;liveGroup=null;lastGuideUrl=null;select("Início");focusPrimary();message("Perfil ativo: "+next.current().name);});
+            }catch(Exception e){runOnUiThread(()->{busy=false;switchingProfile=false;if(!isDestroyed())message("Perfil indisponível. Troca cancelada; dados anteriores preservados.");});}
+        });
+    }
     private void settingsDialog(){
-        String[] actions={"Adicionar fonte","Importar M3U","Lista HTTPS","Continuar assistindo","Exportar backup cifrado","Restaurar backup cifrado","Guia eletrônico de programação","Testes do aparelho"};
+        if(switchingProfile||busy){message("Conclua a operação em andamento.");return;}
+        if(!profilesReadable){message("Perfis indisponíveis. Os registros não foram alterados.");return;}
+        if(profileState.restricted()){profileMenu();return;}
+        String[] actions={"Adicionar fonte","Importar M3U","Lista HTTPS","Continuar assistindo","Exportar backup cifrado","Restaurar backup cifrado","Guia eletrônico de programação","Perfis e controle familiar","Testes do aparelho"};
         new AlertDialog.Builder(this).setTitle("Configurações").setItems(actions,(d,n)->{
-            switch(n){case 0:addDialog();break;case 1:openFile();break;case 2:remoteDialog();break;case 3:select("Continuar");break;case 4:backupDialog(true);break;case 5:backupDialog(false);break;case 6:guideDialog();break;case 7:qaDialog();break;}
+            switch(n){case 0:addDialog();break;case 1:openFile();break;case 2:remoteDialog();break;case 3:select("Continuar");break;case 4:backupDialog(true);break;case 5:backupDialog(false);break;case 6:guideDialog();break;case 7:profileMenu();break;case 8:qaDialog();break;}
         }).setNegativeButton("Fechar",null).show();
     }
     private void select(String target){
@@ -298,8 +449,13 @@ public class MainActivity extends Activity {
         hero.setPadding(px(22),px(20),px(22),px(20));GradientDrawable bg=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff214454,0xff101b29});bg.setCornerRadius(dp(18));hero.setBackground(bg);catalog.addView(hero,new LinearLayout.LayoutParams(-1,-2));
         LibraryCore.Entry featured=LibraryCore.featured(entries);
         if(featured==null){
-            hero.addView(text("Seu universo de entretenimento",26,TEXT,true));hero.addView(text("Reúna suas fontes autorizadas em uma biblioteca.",15,MUTED,false));
-            add(hero,button("Adicionar fontes",this::settingsDialog));add(hero,button("Explorar biblioteca",()->select("Todos")));
+            hero.addView(text("Seu universo de entretenimento",26,TEXT,true));
+            if(!profilesReadable)hero.addView(text("Biblioteca protegida indisponível.",15,MUTED,false));
+            else if(profileState.restricted())hero.addView(text("Nenhuma fonte autorizada neste perfil. Peça ao responsável para selecionar conteúdos.",15,MUTED,false));
+            else{
+                hero.addView(text("Reúna suas fontes autorizadas em uma biblioteca.",15,MUTED,false));
+                add(hero,button("Adicionar fontes",this::settingsDialog));add(hero,button("Explorar biblioteca",()->select("Todos")));
+            }
         }else{
             hero.addView(text(featured.category,14,ACCENT,true));hero.addView(text(featured.name,26,TEXT,true));
             add(hero,button(featured.position>0?"Continuar assistindo":"Assistir",()->choose(featured)));
@@ -317,6 +473,7 @@ public class MainActivity extends Activity {
     }
     private void render(){
         if(catalog==null)return;
+        updateProfileLabel();
         boolean home=filter.equals("Início");
         if(!fullscreen&&!pipMode){search.setVisibility(home?View.GONE:View.VISIBLE);filterScroll.setVisibility(home?View.GONE:View.VISIBLE);total.setVisibility(home?View.GONE:View.VISIBLE);}
         for(int i=0;i<primaryNav.getChildCount();i++){View v=primaryNav.getChildAt(i);if(v instanceof Button){boolean active=filter.equals(v.getTag());bStyle((Button)v,active);v.setSelected(active);}}
@@ -350,9 +507,11 @@ public class MainActivity extends Activity {
         if(!writable)return false;
         try{store.write(entries);return true;}catch(Exception ex){message("Falha ao salvar. A cópia anterior foi preservada.");return false;}
     }
-    private boolean admin(){if(!writable){message("Alterações bloqueadas: biblioteca indisponível.");return false;}return true;}
+    private boolean admin(){if(switchingProfile||!profilesReadable||!ProfileCore.mayManageSources(profileState)){message("Este perfil não permite administrar fontes.");return false;}if(!writable){message("Alterações bloqueadas: biblioteca indisponível.");return false;}return true;}
     private void entryMenu(LibraryCore.Entry e){
-        String[] choices=LibraryCore.live(e)?new String[]{"Reproduzir desde o início","Ver programação","Vincular ID do guia","Remover da biblioteca"}:new String[]{"Reproduzir desde o início","Remover da biblioteca"};
+        if(switchingProfile)return;
+        String[] choices=profileState.restricted()?(LibraryCore.live(e)?new String[]{"Reproduzir desde o início","Ver programação"}:new String[]{"Reproduzir desde o início"}):
+            (LibraryCore.live(e)?new String[]{"Reproduzir desde o início","Ver programação","Vincular ID do guia","Remover da biblioteca"}:new String[]{"Reproduzir desde o início","Remover da biblioteca"});
         new AlertDialog.Builder(this).setTitle(e.name).setItems(choices,(d,n)->{
             if(n==0){choose(e,0);}
             else if(LibraryCore.live(e)&&n==1){programmeDialog(e);}
@@ -450,12 +609,16 @@ public class MainActivity extends Activity {
     }
     private void openFile(){
         if(!admin()||busy)return;
-        try{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("*/*");startActivityForResult(i,PICK);}
-        catch(ActivityNotFoundException ex){message("Seletor de arquivos indisponível nesta TV. Use lista HTTPS.");}
+        try{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("*/*");pendingPickerProfile=profileState.active;startActivityForResult(i,PICK);}
+        catch(ActivityNotFoundException|SecurityException ex){pendingPickerProfile=null;message("Seletor de arquivos indisponível nesta TV. Use lista HTTPS.");}
     }
     @Override protected void onActivityResult(int req,int result,Intent data){
         super.onActivityResult(req,result,data);
         if(req==BACKUP_EXPORT||req==BACKUP_IMPORT){handleBackup(req,result,data);return;}
+        if(req==PICK||req==GUIDE_PICK){
+            String owner=pendingPickerProfile;pendingPickerProfile=null;
+            if(!profileState.active.equals(owner)){if(result==RESULT_OK)message("Importação cancelada: reabra no perfil atual.");return;}
+        }
         if(req==GUIDE_PICK){
             if(result==RESULT_OK&&data!=null&&data.getData()!=null&&!busy){
                 Uri uri=data.getData();guideImport(()->{try(InputStream in=getContentResolver().openInputStream(uri)){return GuideCore.parse(in);}},null);
@@ -503,13 +666,14 @@ public class MainActivity extends Activity {
     }
     private void choose(LibraryCore.Entry e){choose(e,e.position);}
     private void choose(LibraryCore.Entry e,long pos){
+        if(switchingProfile){message("Aguarde a troca de perfil.");return;}
         if(LibraryCore.cleartext(e.url))new AlertDialog.Builder(this).setTitle("Conexão HTTP sem criptografia").setMessage("Este endereço transmite dados sem proteção HTTPS. Use apenas uma fonte autorizada e de confiança. Não utilize senhas ou dados sensíveis em HTTP. Autorizar somente esta reprodução?")
             .setNegativeButton("Cancelar",null).setPositiveButton("Reproduzir HTTP",(d,n)->start(e,pos,true,false)).show();
         else start(e,pos,false,false);
     }
     private void createPlayer(boolean allowHttp,boolean qa){
         allowHttpForCurrent=allowHttp;qaMode=qa;
-        DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setUserAgent("UltraTV-Android/0.67")
+        DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setUserAgent("UltraTV-Android/0.68")
             .setAllowCrossProtocolRedirects(false).setConnectTimeoutMs(10000).setReadTimeoutMs(15000);
         DefaultDataSource.Factory regular=new DefaultDataSource.Factory(this,http);
         ResolvingDataSource.Factory secure=new ResolvingDataSource.Factory(regular,spec->{
@@ -534,6 +698,7 @@ public class MainActivity extends Activity {
         });
     }
     private void start(LibraryCore.Entry e,long pos,boolean http,boolean qa){
+        if(switchingProfile||!profilesReadable||profileState.restricted()&&(qa||!entries.contains(e)||!LibraryCore.permitted(e.url,false))){message("Fonte não autorizada neste perfil.");return;}
         if(!qa&&!LibraryCore.permitted(e.url,http)){message("Fonte inválida.");return;}
         stop(false);generation++;current=e;startPosition=Math.max(0,pos);qaMode=qa;activeStarted=false;frameRendered=false;endedHandled=false;retry=0;lastSaved=-1;lastProgress=0;stallSince=SystemClock.elapsedRealtime();healthySince=0;
         playerBox.setVisibility(View.VISIBLE);title.setText(e.name);createPlayer(http,qa);
