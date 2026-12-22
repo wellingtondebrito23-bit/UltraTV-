@@ -56,6 +56,18 @@ public class PlaybackTest {
             });
         }
     }
+    @Test public void backupRoundTripOnAndroid() throws Exception{
+        org.junit.Assume.assumeTrue(android.os.Build.VERSION.SDK_INT>=26);
+        char[] pass="Frase técnica de teste".toCharArray();
+        LibraryCore.Entry e=new LibraryCore.Entry("QA","https://example.test/fixture","Cinema","Filmes","file","qa");
+        e.favorite=true;e.position=5500;
+        byte[] result=BackupCodec.seal(java.util.Collections.singletonList(e),pass);
+        LibraryCore.Entry restored=BackupCodec.open(result,pass).get(0);
+        assertEquals(e.url,restored.url);assertTrue(restored.favorite);assertEquals(5500L,restored.position);
+        result[result.length-1]^=1;
+        try{BackupCodec.open(result,pass);fail("Backup adulterado aceito");}catch(java.security.GeneralSecurityException expected){}
+        finally{java.util.Arrays.fill(pass,'\0');}
+    }
     @Test public void decodeMp4(){decodeAndAdvance(0);}
     @Test public void decodeHls(){decodeAndAdvance(1);}
     @Test public void decodeDash(){decodeAndAdvance(2);}

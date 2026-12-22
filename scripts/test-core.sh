@@ -4,8 +4,10 @@ cd "$(dirname "$0")/.."
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 if command -v javac >/dev/null; then
-  javac --release 17 -encoding UTF-8 -d "$tmp" app/src/main/java/br/com/ultratv/nativeapp/LibraryCore.java tests/LibraryCoreTest.java
+  javac --release 17 -encoding UTF-8 -d "$tmp" app/src/main/java/br/com/ultratv/nativeapp/LibraryCore.java app/src/main/java/br/com/ultratv/nativeapp/BackupCodec.java tests/LibraryCoreTest.java tests/BackupCodecTest.java
 else
-  java -m jdk.compiler/com.sun.tools.javac.Main -source 17 -target 17 -encoding UTF-8 -d "$tmp" app/src/main/java/br/com/ultratv/nativeapp/LibraryCore.java tests/LibraryCoreTest.java
+  java -m jdk.compiler/com.sun.tools.javac.Main -source 17 -target 17 -encoding UTF-8 -d "$tmp" app/src/main/java/br/com/ultratv/nativeapp/LibraryCore.java app/src/main/java/br/com/ultratv/nativeapp/BackupCodec.java tests/LibraryCoreTest.java tests/BackupCodecTest.java
 fi
 java -cp "$tmp" LibraryCoreTest
+
+java -cp "$tmp" BackupCodecTest

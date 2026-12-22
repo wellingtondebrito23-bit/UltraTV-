@@ -6,7 +6,7 @@ adb install -r build/tv-fixture/debug/app-debug.apk
 adb install -r build/tv-fixture/androidTest/debug/app-debug-androidTest.apk
 adb shell pm list features | tee build/tv-report/features.txt
 python3 scripts/test-tv-focus.py | tee build/tv-report/focus.txt
-adb shell am force-stop br.com.ultratv.nativeapp.qa
-adb shell am instrument -w -r br.com.ultratv.nativeapp.qa.test/androidx.test.runner.AndroidJUnitRunner | tee build/tv-report/instrumentation.txt
+adb shell am force-stop br.com.ultratv.nativeapp.qa065
+adb shell am instrument -w -r br.com.ultratv.nativeapp.qa065.test/androidx.test.runner.AndroidJUnitRunner | tee build/tv-report/instrumentation.txt
 grep -Eq 'OK \([1-9][0-9]* tests?\)' build/tv-report/instrumentation.txt
 ! grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' build/tv-report/instrumentation.txt

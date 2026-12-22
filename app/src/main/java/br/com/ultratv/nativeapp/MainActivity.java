@@ -29,7 +29,8 @@ import java.util.concurrent.*;
 @UnstableApi
 public class MainActivity extends Activity {
     private static final int BG=0xff080e18, CARD=0xff172638, TEXT=0xfff1f7fb, MUTED=0xffa4b8ca, ACCENT=0xff66e0d1;
-    private static final int PICK=71;
+    private static final int PICK=71,BACKUP_EXPORT=72,BACKUP_IMPORT=73;
+    private char[] pendingBackupPass;
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final ArrayList<LibraryCore.Entry> entries=new ArrayList<>();
@@ -144,9 +145,9 @@ public class MainActivity extends Activity {
     }
     @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);resizePlayer();}
     private void settingsDialog(){
-        String[] actions={"Adicionar fonte","Importar M3U","Lista HTTPS","Continuar assistindo","Testes do aparelho"};
+        String[] actions={"Adicionar fonte","Importar M3U","Lista HTTPS","Continuar assistindo","Exportar backup cifrado","Restaurar backup cifrado","Testes do aparelho"};
         new AlertDialog.Builder(this).setTitle("Configurações").setItems(actions,(d,n)->{
-            switch(n){case 0:addDialog();break;case 1:openFile();break;case 2:remoteDialog();break;case 3:select("Continuar");break;case 4:qaDialog();break;}
+            switch(n){case 0:addDialog();break;case 1:openFile();break;case 2:remoteDialog();break;case 3:select("Continuar");break;case 4:backupDialog(true);break;case 5:backupDialog(false);break;case 6:qaDialog();break;}
         }).setNegativeButton("Fechar",null).show();
     }
     private void select(String target){
@@ -240,6 +241,72 @@ public class MainActivity extends Activity {
             dlg.dismiss();review(Collections.singletonList(new LibraryCore.Entry(LibraryCore.truncate(label,200),u,"",(String)cat.getSelectedItem(),chosen,"")));
         }));dlg.show();
     }
+    private static char[] secret(EditText field){
+        char[] chars=new char[field.length()];field.getText().getChars(0,field.length(),chars,0);return chars;
+    }
+    private void clearBackupPass(){
+        if(pendingBackupPass!=null){Arrays.fill(pendingBackupPass,'\0');pendingBackupPass=null;}
+    }
+    private void backupDialog(boolean export){
+        if(!admin()||busy)return;
+        if(Build.VERSION.SDK_INT<26){message("Backup cifrado requer Android 8 ou superior.");return;}
+        LinearLayout body=dialogBody();
+        TextView note=text(export?"O arquivo protege fontes, favoritos e progresso. Guarde a frase de recuperação; não podemos recuperá-la.":"A restauração adiciona somente fontes novas. Os registros existentes não são substituídos.",14,MUTED,false);
+        body.addView(note);
+        EditText pass=field("Frase de recuperação (12 a 128 caracteres)",true);pass.setSaveEnabled(false);pass.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);body.addView(pass);
+        EditText confirm=export?field("Repita a frase de recuperação",true):null;if(confirm!=null){confirm.setSaveEnabled(false);confirm.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);body.addView(confirm);}
+        AlertDialog dlg=new AlertDialog.Builder(this).setTitle(export?"Exportar backup cifrado":"Restaurar backup cifrado").setView(body)
+            .setNegativeButton("Cancelar",null).setPositiveButton("Escolher arquivo",null).create();
+        dlg.setOnShowListener(d->{
+            if(dlg.getWindow()!=null)dlg.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+                char[] entered=secret(pass),again=confirm==null?null:secret(confirm);
+                boolean nonblank=false;for(char c:entered){if(!Character.isWhitespace(c)){nonblank=true;break;}}
+                if(entered.length<12||entered.length>128||!nonblank||again!=null&&!Arrays.equals(entered,again)){
+                    Arrays.fill(entered,'\0');if(again!=null)Arrays.fill(again,'\0');
+                    pass.setError("Use 12 a 128 caracteres; as frases devem coincidir.");return;
+                }
+                if(again!=null)Arrays.fill(again,'\0');
+                clearBackupPass();pendingBackupPass=entered;dlg.dismiss();
+                try{
+                    Intent intent=new Intent(export?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT);
+                    intent.addCategory(Intent.CATEGORY_OPENABLE);intent.setType(export?"application/octet-stream":"*/*");
+                    if(export)intent.putExtra(Intent.EXTRA_TITLE,"UltraTV-backup.utvb");
+                    startActivityForResult(intent,export?BACKUP_EXPORT:BACKUP_IMPORT);
+                }catch(ActivityNotFoundException ex){clearBackupPass();message("Seletor de arquivos indisponível neste aparelho.");}
+            });
+        });
+        dlg.setOnDismissListener(d->{pass.setText("");if(confirm!=null)confirm.setText("");});dlg.show();
+    }
+    private void handleBackup(int req,int result,Intent data){
+        char[] pass=pendingBackupPass;pendingBackupPass=null;
+        if(pass==null){if(result==RESULT_OK)message("Abra novamente a função de backup.");return;}
+        if(result!=RESULT_OK||data==null||data.getData()==null||busy||!admin()||Build.VERSION.SDK_INT<26){Arrays.fill(pass,'\0');return;}
+        Uri uri=data.getData();boolean export=req==BACKUP_EXPORT;
+        final ArrayList<LibraryCore.Entry> snapshot=new ArrayList<>();
+        if(export){
+            remember(true);
+            for(LibraryCore.Entry e:entries){LibraryCore.Entry copy=new LibraryCore.Entry(e.name,e.url,e.group,e.category,e.format,e.batch);copy.favorite=e.favorite;copy.position=e.position;snapshot.add(copy);}
+        }
+        busy=true;message(export?"Protegendo backup…":"Verificando backup…");
+        worker.submit(()->{
+            try{
+                if(export){
+                    byte[] sealed=BackupCodec.seal(snapshot,pass);
+                    try(OutputStream out=getContentResolver().openOutputStream(uri,"w")){
+                        if(out==null)throw new IOException("Destino indisponível.");out.write(sealed);out.flush();
+                    }
+                    runOnUiThread(()->{busy=false;message("Backup cifrado salvo. Guarde a frase de recuperação.");});
+                }else{
+                    List<LibraryCore.Entry> restored;
+                    try(InputStream in=getContentResolver().openInputStream(uri)){restored=BackupCodec.open(BackupCodec.read(in),pass);}
+                    runOnUiThread(()->{busy=false;if(!isFinishing()&&!isDestroyed()&&foreground)review(restored);else message("Restauração interrompida; revise novamente.");});
+                }
+            }catch(Exception ex){
+                runOnUiThread(()->{busy=false;message(export?"Não foi possível salvar o backup. O arquivo selecionado pode estar incompleto; a biblioteca foi preservada.":"Backup inválido, frase incorreta ou arquivo inacessível. Nenhum registro foi alterado.");});
+            }finally{Arrays.fill(pass,'\0');}
+        });
+    }
     private void openFile(){
         if(!admin()||busy)return;
         try{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("*/*");startActivityForResult(i,PICK);}
@@ -247,6 +314,7 @@ public class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int req,int result,Intent data){
         super.onActivityResult(req,result,data);
+        if(req==BACKUP_EXPORT||req==BACKUP_IMPORT){handleBackup(req,result,data);return;}
         if(req==PICK&&result==RESULT_OK&&data!=null&&data.getData()!=null&&admin()&&!busy){
             Uri uri=data.getData();importAsync(()->{try(InputStream in=getContentResolver().openInputStream(uri)){return LibraryCore.parse(readBounded(in),null);}});
         }
@@ -295,7 +363,7 @@ public class MainActivity extends Activity {
     }
     private void createPlayer(boolean allowHttp,boolean qa){
         allowHttpForCurrent=allowHttp;qaMode=qa;
-        DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setUserAgent("UltraTV-Android/0.64")
+        DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setUserAgent("UltraTV-Android/0.65")
             .setAllowCrossProtocolRedirects(false).setConnectTimeoutMs(10000).setReadTimeoutMs(15000);
         DefaultDataSource.Factory regular=new DefaultDataSource.Factory(this,http);
         ResolvingDataSource.Factory secure=new ResolvingDataSource.Factory(regular,spec->{
@@ -404,5 +472,5 @@ public class MainActivity extends Activity {
     @Override protected void onStart(){super.onStart();foreground=true;}
     @Override protected void onStop(){foreground=false;if(player!=null){remember(true);player.pause();}super.onStop();}
     @Override public void onBackPressed(){if(fullscreen){toggleFullscreen();return;}if(player!=null){stop(true);return;}super.onBackPressed();}
-    @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);stop(false);worker.shutdownNow();super.onDestroy();}
+    @Override protected void onDestroy(){clearBackupPass();handler.removeCallbacksAndMessages(null);stop(false);worker.shutdownNow();super.onDestroy();}
 }
