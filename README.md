@@ -64,3 +64,9 @@ Não há APK para Tizen (Samsung), webOS (LG) ou iOS. Não há catálogo ilimita
 - Aparelhos de pouca memória: preferência até 720p (ou menor), buffer com meta reduzida; multitelas usa meta de 16 MiB por player. As metas de buffer não representam limite de RAM do processo.
 - Diagnóstico sem URL, credencial ou envio de telemetria: estado, resolução, bitrate da faixa, buffer disponível, recarregamentos, reconexões e código do último erro.
 - Testes de política e instrumentação HLS com economia ativada; desempenho e consumo real em TVs físicas ainda precisam ser medidos.
+
+## 0.81 QA — mobile e catálogo aberto
+- Painel compacto, altura do vídeo proporcional à janela, linha única de controles no celular e layout dividido em paisagem para TV ao vivo.
+- Filmes, séries e animação sob demanda: player em paisagem no Android móvel, retornando à orientação anterior ao parar. Android TV mantém a orientação nativa. Seletor de qualidade, áudio, legendas e avanço preservados.
+- Catálogo inicial com três curtas e dois episódios de Caminandes em HTTPS, com atribuição Creative Commons no detalhe. O catálogo padrão é aditivo em perfis não restritos; as fontes e os dados locais existentes têm prioridade. Não inclui filmes comerciais sem autorização. Disponibilidade da mídia remota e compatibilidade de codec dependem do aparelho; fixtures locais são sintéticas e usadas somente em QA.
+- APK QA usa identificador separado para proteger instalações anteriores; não substitui dados da versão instalada.

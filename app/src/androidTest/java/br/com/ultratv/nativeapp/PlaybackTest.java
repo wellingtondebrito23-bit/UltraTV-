@@ -373,6 +373,37 @@ public class PlaybackTest {
             scenario.onActivity(a->{assertEquals(480,a.qaVideoLimit());assertFalse(a.qaHasError());});
         }finally{PlaybackTuning.save(context,previous);}
     }
+    @Test public void mobileResponsiveVodLandscapeAndOpenCatalog(){
+        try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+            AtomicBoolean tv=new AtomicBoolean(false),portrait=new AtomicBoolean(false),ready=new AtomicBoolean(false),restored=new AtomicBoolean(false);
+            scenario.onActivity(a->{
+                android.view.View root=a.getWindow().getDecorView();
+                tv.set((a.getResources().getConfiguration().uiMode&android.content.res.Configuration.UI_MODE_TYPE_MASK)==android.content.res.Configuration.UI_MODE_TYPE_TELEVISION);
+                button(root,"Filmes").performClick();assertNotNull(button(root,"Spring"));assertNotNull(button(root,"Elephants Dream"));
+                button(root,"Séries").performClick();assertNotNull(button(root,"Caminandes • 1 temp. • 2 ep. • Caminandes • catálogo aberto"));
+                if(!tv.get())a.setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+            });
+            if(!tv.get()){
+                long end=SystemClock.elapsedRealtime()+10000;
+                while(SystemClock.elapsedRealtime()<end&&!portrait.get()){scenario.onActivity(a->portrait.set(a.getResources().getConfiguration().orientation==android.content.res.Configuration.ORIENTATION_PORTRAIT));SystemClock.sleep(150);}
+                assertTrue("portrait browsing",portrait.get());
+            }
+            scenario.onActivity(a->{a.startQaLandscape();a.qaRepeat();});
+            long end=SystemClock.elapsedRealtime()+25000;
+            while(SystemClock.elapsedRealtime()<end&&!ready.get()){
+                scenario.onActivity(a->ready.set(a.qaHasFrame()&&a.qaVideoFits()&&(tv.get()||a.qaLandscapeMode()&&!button(a.getWindow().getDecorView(),"TV ao vivo").isShown()&&a.getResources().getConfiguration().orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE)));
+                SystemClock.sleep(200);
+            }
+            assertTrue("landscape decoder, video bounds and navigation",ready.get());
+            scenario.onActivity(a->a.onBackPressed());
+            end=SystemClock.elapsedRealtime()+10000;
+            while(SystemClock.elapsedRealtime()<end&&!restored.get()){
+                scenario.onActivity(a->restored.set(button(a.getWindow().getDecorView(),"TV ao vivo").isShown()&&!a.qaLandscapeMode()&&(tv.get()||a.getResources().getConfiguration().orientation==android.content.res.Configuration.ORIENTATION_PORTRAIT)));
+                SystemClock.sleep(150);
+            }
+            assertTrue("navigation and orientation restored",restored.get());
+        }
+    }
     @Test public void decodeMp4(){decodeAndAdvance(0);}
     @Test public void decodeHls(){decodeAndAdvance(1);}
     @Test public void decodeDash(){decodeAndAdvance(2);}
