@@ -2,6 +2,10 @@ name: UltraTV Android QA
 on:
   push:
     branches: [qa/android-063]
+    paths-ignore:
+      - '.github/workflows/android-preview.yml'
+      - '.github/workflows/android-qa.yml'
+      - 'scripts/capture-mobile-preview.py'
   workflow_dispatch:
 permissions:
   contents: read

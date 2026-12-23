@@ -1,0 +1,48 @@
+name: UltraTV 0.81 - capturas reais
+on:
+  push:
+    branches: [qa/android-063]
+    paths:
+      - '.github/workflows/android-preview.yml'
+      - 'scripts/capture-mobile-preview.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - uses: actions/download-artifact@v4
+        with:
+          name: UltraTV-0.81-alpha-qa-debug
+          run-id: 51216564642
+          github-token: ${{ github.token }}
+          path: build/mobile-preview-fixture
+      - name: Habilitar KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Capturar o APK 0.81 original no Android 15
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: |
+            adb install -r build/mobile-preview-fixture/debug/app-debug.apk
+            python3 scripts/capture-mobile-preview.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: UltraTV-0.81-Capturas-Android
+          path: build/mobile-preview/*.png
+          if-no-files-found: error
+          retention-days: 7
