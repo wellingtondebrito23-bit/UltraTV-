@@ -50,7 +50,7 @@ public class PlaybackTest {
                 assertNotNull(home);assertNotNull(live);
                 assertEquals(android.widget.LinearLayout.HORIZONTAL,((android.widget.LinearLayout)home.getParent()).getOrientation());
                 live.performClick();assertTrue(live.isSelected());
-                assertTrue(containsText(root,"Escolha um canal"));
+                assertTrue(button(root,"Carregar lista oficial • Brasil").isShown());
                 a.startQa(0);
                 assertTrue(button(root,"Ajustes do player").isShown());assertTrue(button(root,"Diagnóstico").isShown());
                 assertNull(button(root,"Ultra Audio"));assertNull(button(root,"Ultra Network"));
@@ -456,6 +456,97 @@ public class PlaybackTest {
                 SystemClock.sleep(150);
             }
             assertTrue("navigation and orientation restored",restored.get());
+        }
+    }
+    private boolean tv(MainActivity a){return (a.getResources().getConfiguration().uiMode&android.content.res.Configuration.UI_MODE_TYPE_MASK)==android.content.res.Configuration.UI_MODE_TYPE_TELEVISION;}
+    private boolean shownText(android.view.View view,String value){
+        if(view instanceof android.widget.TextView&&view.isShown()&&value.contentEquals(((android.widget.TextView)view).getText()))return true;
+        if(view instanceof android.view.ViewGroup){android.view.ViewGroup group=(android.view.ViewGroup)view;for(int i=0;i<group.getChildCount();i++)if(shownText(group.getChildAt(i),value))return true;}
+        return false;
+    }
+    private void focusIfTv(MainActivity a,android.widget.Button b){assertNotNull(b);if(tv(a))assertTrue(b.requestFocus());}
+    private void focusedIfTv(MainActivity a,android.widget.Button b){assertNotNull(b);if(tv(a))assertTrue("Foco deveria estar em "+b.getText(),b.isFocused());}
+    @Test public void emptyLiveCatalogSingleActionAndSearchOnlyWhenUseful() throws Exception{
+        android.content.Context ctx=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getTargetContext();
+        SecureLibrary store=new SecureLibrary(ctx);java.util.List<LibraryCore.Entry> before=store.read();
+        try{
+            store.write(java.util.Collections.emptyList());
+            try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+                scenario.onActivity(a->{
+                    android.view.View root=a.getWindow().getDecorView();
+                    assertEquals(1,countButtons(root,"Carregar lista oficial • Brasil"));
+                    assertTrue(button(root,"Carregar lista oficial • Brasil").isShown());
+                    assertFalse(shownText(root,"Escolha um canal"));assertFalse(shownText(root,"0 canais"));assertFalse(shownText(root,"Nenhum canal nesta seleção."));
+                    assertTrue(shownText(root,"Adicione canais para começar a assistir."));
+                    android.widget.EditText edit=findEdit(root);assertNotNull(edit);assertFalse(edit.isShown());
+                    button(root,"Filmes").performClick();assertTrue(edit.isShown());
+                });
+            }
+            store.write(java.util.Collections.singletonList(new LibraryCore.Entry("Canal de QA","https://example.test/live","QA","TV ao vivo","hls","fixture")));
+            try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+                scenario.onActivity(a->{android.view.View root=a.getWindow().getDecorView();assertTrue(findEdit(root).isShown());assertTrue(shownText(root,"Escolha um canal"));assertNull(button(root,"Carregar lista oficial • Brasil"));});
+            }
+        }finally{store.write(before);}
+    }
+    private android.widget.EditText findEdit(android.view.View v){
+        if(v instanceof android.widget.EditText)return (android.widget.EditText)v;
+        if(v instanceof android.view.ViewGroup){android.view.ViewGroup g=(android.view.ViewGroup)v;for(int i=0;i<g.getChildCount();i++){android.widget.EditText e=findEdit(g.getChildAt(i));if(e!=null)return e;}}
+        return null;
+    }
+    @Test public void catalogFocusReturnsToPosterEpisodeAndFavorite() throws Exception{
+        android.content.Context ctx=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getTargetContext();
+        SecureLibrary store=new SecureLibrary(ctx);java.util.List<LibraryCore.Entry> before=store.read();
+        LibraryCore.Entry one=new LibraryCore.Entry("Série Navegação S01E01","https://example.test/nav1","QA","Séries","file","focus"),
+            two=new LibraryCore.Entry("Série Navegação S02E01","https://example.test/nav2","QA","Séries","file","focus"),
+            film=new LibraryCore.Entry("Cinema Navegação","https://example.test/navfilm","QA","Filmes","file","focus");
+        try{
+            store.write(java.util.Arrays.asList(one,two,film));
+            try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+                scenario.onActivity(a->{
+                    android.view.View root=a.getWindow().getDecorView();button(root,"Filmes").performClick();
+                    android.widget.Button poster=button(root,"Cinema Navegação");focusIfTv(a,poster);poster.performClick();
+                    focusedIfTv(a,button(root,"Assistir"));
+                    android.widget.Button star=button(root,"☆ Minha lista");focusIfTv(a,star);star.performClick();
+                    focusedIfTv(a,button(root,"★ Remover da minha lista"));a.onBackPressed();focusedIfTv(a,button(root,"Cinema Navegação"));
+                    button(root,"Séries").performClick();android.widget.Button series=button(root,"Série Navegação\n2 temp. · 2 ep.");focusIfTv(a,series);series.performClick();
+                    android.widget.Button season=button(root,"Temporada 2");focusIfTv(a,season);season.performClick();focusedIfTv(a,button(root,"Temporada 2"));
+                    android.widget.Button episode=button(root,"Série Navegação S02E01");focusIfTv(a,episode);episode.performClick();focusedIfTv(a,button(root,"Assistir"));
+                    a.onBackPressed();focusedIfTv(a,button(root,"Série Navegação S02E01"));assertTrue(button(root,"Temporada 2").isSelected());
+                    a.onBackPressed();focusedIfTv(a,button(root,"Série Navegação\n2 temp. · 2 ep."));
+                });
+            }
+        }finally{store.write(before);}
+    }
+    private void awaitRemoteState(ActivityScenario<MainActivity> scenario,boolean present,boolean playing){
+        AtomicBoolean matched=new AtomicBoolean(false);long end=SystemClock.elapsedRealtime()+5000;
+        while(SystemClock.elapsedRealtime()<end&&!matched.get()){
+            scenario.onActivity(a->matched.set(a.qaPlayerPresent()==present&&(!present||a.qaPlayWhenReady()==playing)));
+            if(!matched.get())SystemClock.sleep(100);
+        }
+        assertTrue("Comando de mídia não alterou o estado esperado",matched.get());
+    }
+    @Test public void mediaKeysPauseResumeAndStopSyntheticPlayback(){
+        try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+            AtomicBoolean tvMode=new AtomicBoolean(false),ready=new AtomicBoolean(false);
+            scenario.onActivity(a->{tvMode.set(tv(a));a.startQa(0);a.qaRepeat();});
+            long limit=SystemClock.elapsedRealtime()+25000;
+            while(SystemClock.elapsedRealtime()<limit&&!ready.get()){scenario.onActivity(a->ready.set(a.qaHasFrame()));SystemClock.sleep(100);}
+            assertTrue("Mídia local não decodificou",ready.get());
+            if(tvMode.get()){
+                android.app.Instrumentation ins=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation();
+                // Send real Android key events while a player action, not the video, holds focus.
+                scenario.onActivity(a->{android.widget.Button action=button(a.getWindow().getDecorView(),"Diagnóstico");assertNotNull(action);assertTrue(action.requestFocus());});
+                ins.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_MEDIA_PAUSE);
+                awaitRemoteState(scenario,true,false);
+                ins.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_MEDIA_PLAY);
+                awaitRemoteState(scenario,true,true);
+                ins.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE);
+                awaitRemoteState(scenario,true,false);
+                ins.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE);
+                awaitRemoteState(scenario,true,true);
+                ins.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_MEDIA_STOP);
+                awaitRemoteState(scenario,false,false);
+            }else scenario.onActivity(a->{button(a.getWindow().getDecorView(),"Parar").performClick();assertFalse(a.qaPlayerPresent());});
         }
     }
     @Test public void decodeMp4(){decodeAndAdvance(0);}

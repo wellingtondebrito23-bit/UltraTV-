@@ -4,7 +4,7 @@ import subprocess
 import time
 import xml.etree.ElementTree as ET
 
-PACKAGE = "br.com.ultratv.nativeapp.qa086"
+PACKAGE = "br.com.ultratv.nativeapp.qa087"
 PRIMARY = ("TV ao vivo", "Filmes", "Séries", "Esportes", "Desenhos", "Animes")
 
 def adb(*args):
@@ -38,7 +38,11 @@ if __name__=="__main__":
     features = adb("shell","pm","list","features")
     assert "android.software.leanback" in features, "A imagem executada não é Android TV"
     adb("shell","am","force-stop",PACKAGE)
-    adb("shell","am","start","-W","-n",PACKAGE+"/br.com.ultratv.nativeapp.MainActivity")
+    launcher=adb("shell","cmd","package","resolve-activity","--brief","-a","android.intent.action.MAIN","-c","android.intent.category.LEANBACK_LAUNCHER","-p",PACKAGE)
+    assert PACKAGE in launcher and "MainActivity" in launcher, launcher
+    started=adb("shell","am","start","-W","-a","android.intent.action.MAIN","-c","android.intent.category.LEANBACK_LAUNCHER","-p",PACKAGE)
+    assert "Status: ok" in started,started
+    print("PASS: launcher LEANBACK resolve e inicia o APK instalado",flush=True)
     expect("TV ao vivo","TV ao vivo")
     for target in ("Filmes","Séries","Esportes","Desenhos","Animes"):
         adb("shell","input","keyevent","KEYCODE_DPAD_RIGHT")
@@ -49,4 +53,17 @@ if __name__=="__main__":
     expect("Desenhos","Animes")
     adb("shell","input","keyevent","KEYCODE_DPAD_CENTER")
     expect("Desenhos","Desenhos")
+    adb("shell","input","keyevent","KEYCODE_BACK")
+    expect("TV ao vivo","TV ao vivo")
+    adb("shell","input","keyevent","KEYCODE_DPAD_DOWN")
+    deadline=time.monotonic()+20
+    while time.monotonic()<deadline:
+        if any(e.get("text")=="Carregar lista oficial • Brasil" and e.get("focused")=="true" for e in nodes()):break
+        time.sleep(.4)
+    else:raise AssertionError("CTA inicial não recebeu foco do controle")
+    print("PASS: foco no botão de lista Brasil por DPAD para baixo",flush=True)
+    adb("shell","input","keyevent","KEYCODE_DPAD_CENTER")
+    assert any(e.get("text")=="Lista oficial • Brasil" for e in nodes()),"Diálogo da lista oficial não abriu"
+    adb("shell","input","keyevent","KEYCODE_BACK")
+    print("PASS: diálogo da lista Brasil abre e fecha pelo controle",flush=True)
     print("PASS: controle direcional e abas reais na imagem Android TV")
