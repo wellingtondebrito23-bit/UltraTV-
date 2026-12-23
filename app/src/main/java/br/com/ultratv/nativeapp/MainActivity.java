@@ -77,8 +77,11 @@ public class MainActivity extends Activity {
     private long lastGuideTick=0;
     private boolean writable=true, busy=false, isTv=false, activeStarted=false, frameRendered=false, endedHandled=false;
     private volatile boolean allowHttpForCurrent=false, qaMode=false;
-    private int retry=0, generation=0, visibleLimit=80;
-    private long startPosition=0, lastSaved=-1, lastProgress=0, stallSince=0, healthySince=0;
+    private int retry=0, generation=0, retryToken=0, visibleLimit=80;
+    private long startPosition=0, lastSaved=-1;
+    private final RecoveryCore.Watch recoveryWatch=new RecoveryCore.Watch(0,0);
+    private RecoveryCore.Issue recoveryIssue=RecoveryCore.Issue.NONE;
+    private int recoveryCount=0;
     private boolean retryScheduled=false, waitingNetwork=false, foreground=false, fullscreen=false;
     private String filter="TV ao vivo",agendaMode="Todos";
     private LibraryCore.Entry current=null;
@@ -689,7 +692,7 @@ public class MainActivity extends Activity {
         String state=player.getPlaybackState()==Player.STATE_BUFFERING?"Carregando":player.getPlaybackState()==Player.STATE_ENDED?"Encerrado":player.isPlaying()?"Reproduzindo":"Pausado / aguardando";
         String data="Estado: "+state+"\nVídeo: "+videoInfo+"\nPreferência de seleção: "+activePolicy.target()
             +"\nBuffer disponível: "+PlaybackPolicy.bufferSeconds(player.getTotalBufferedDuration())+" s"
-            +"\nRecarregamentos de buffer: "+rebufferCount+"\nTentativas de reconexão: "+retry
+            +"\nRecarregamentos de buffer: "+rebufferCount+"\nTentativas de reconexão: "+retry+" / "+RecoveryCore.MAX_ATTEMPTS+"\nReconexões executadas: "+recoveryCount+"\nEstado de recuperação: "+(recoveryIssue==RecoveryCore.Issue.NONE?"Normal":recoveryIssue.label)
             +"\nÚltimo erro: "+(lastPlayerError==0?"Nenhum":String.valueOf(lastPlayerError))
             +"\n\nOs limites de qualidade são preferências; fontes sem outra faixa podem excedê-los. Nenhum endereço, código ou senha é exibido.";
         new AlertDialog.Builder(this).setTitle("Diagnóstico de reprodução").setMessage(data).setPositiveButton("Fechar",null).show();
@@ -1368,7 +1371,7 @@ public class MainActivity extends Activity {
     }
     private void createPlayer(boolean allowHttp,boolean qa){
         allowHttpForCurrent=allowHttp;qaMode=qa;
-        DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setUserAgent("UltraTV-Android/0.85")
+        DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setUserAgent("UltraTV-Android/0.86")
             .setAllowCrossProtocolRedirects(false).setConnectTimeoutMs(10000).setReadTimeoutMs(15000);
         DefaultDataSource.Factory regular=new DefaultDataSource.Factory(this,http);
         ResolvingDataSource.Factory secure=new ResolvingDataSource.Factory(regular,spec->{
@@ -1382,25 +1385,26 @@ public class MainActivity extends Activity {
         PlaybackTuning.apply(player,activePolicy);
         player.setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),true);
         video.setPlayer(player);
+        final ExoPlayer owner=player;
         player.addListener(new Player.Listener(){
             @Override public void onPlaybackStateChanged(int state){
-                if(player==null)return;
+                if(player!=owner)return;
                 if(state==Player.STATE_BUFFERING){if(activeStarted&&!wasBuffering)rebufferCount++;wasBuffering=true;message("Carregando transmissão…");}else wasBuffering=false;
-                if(state==Player.STATE_READY){message(player.getPlayWhenReady()?"Reproduzindo":"Pausado");if(player.getDuration()>0&&startPosition>player.getDuration()-2000)player.seekTo(0);startPosition=0;}
+                if(state==Player.STATE_READY){recoveryIssue=RecoveryCore.Issue.NONE;lastPlayerError=0;message(player.getPlayWhenReady()?"Reproduzindo":"Pausado");if(player.getDuration()>0&&startPosition>player.getDuration()-2000)player.seekTo(0);startPosition=0;}
                 updateRadioToggle();
-                if(state==Player.STATE_ENDED&&!endedHandled){endedHandled=true;if(!qaMode&&current!=null){current.position=0;persist();}message("Reprodução concluída.");if(!qaMode&&!pipMode&&current!=null)scheduleNextEpisode();}
+                if(state==Player.STATE_ENDED&&!endedHandled){cancelRetry(true);endedHandled=true;if(!qaMode&&current!=null){current.position=0;persist();}message("Reprodução concluída.");if(!qaMode&&!pipMode&&current!=null)scheduleNextEpisode();}
             }
-            @Override public void onRenderedFirstFrame(){frameRendered=true;}
-            @Override public void onIsPlayingChanged(boolean playing){if(playing){activeStarted=true;message("Reproduzindo");recordChannel();}updateRadioToggle();}
-            @Override public void onPlayWhenReadyChanged(boolean playWhenReady,int reason){updateRadioToggle();}
-            @Override public void onPlayerError(PlaybackException error){lastPlayerError=error.errorCode;message("Falha no player. Verifique rede, fonte ou formato.");if(foreground&&player!=null&&player.getPlayWhenReady())scheduleRetry();}
+            @Override public void onRenderedFirstFrame(){if(player==owner)frameRendered=true;}
+            @Override public void onIsPlayingChanged(boolean playing){if(player!=owner)return;if(playing){activeStarted=true;message("Reproduzindo");recordChannel();}updateRadioToggle();}
+            @Override public void onPlayWhenReadyChanged(boolean playWhenReady,int reason){if(player!=owner)return;if(!playWhenReady){cancelRetry(true);recoveryWatch.reset(SystemClock.elapsedRealtime(),player.getCurrentPosition());}updateRadioToggle();}
+            @Override public void onPlayerError(PlaybackException error){if(player!=owner)return;lastPlayerError=error.errorCode;recoveryIssue=classifyError(error);message(recoveryIssue.label);if(recoveryIssue.retry)scheduleRetry();else cancelRetry(true);}
         });
     }
     private void start(LibraryCore.Entry e,long pos,boolean http,boolean qa){
         if(switchingProfile||!profilesReadable||profileState.restricted()&&(qa||!entries.contains(e)||!LibraryCore.permitted(e.url,false))){message("Fonte não autorizada neste perfil.");return;}
         if(!qa&&!LibraryCore.permitted(e.url,http)){message("Fonte inválida.");return;}
         boolean wantLandscape=!isTv&&!qa&&OpenCatalog.landscape(e);
-        stop(false,wantLandscape&&vodLandscape);generation++;historyRecorded=false;current=e;startPosition=Math.max(0,pos);qaMode=qa;activeStarted=false;frameRendered=false;endedHandled=false;retry=0;lastPlayerError=0;rebufferCount=0;wasBuffering=false;lastSaved=-1;lastProgress=0;stallSince=SystemClock.elapsedRealtime();healthySince=0;
+        stop(false,wantLandscape&&vodLandscape);generation++;historyRecorded=false;current=e;startPosition=Math.max(0,pos);qaMode=qa;activeStarted=false;frameRendered=false;endedHandled=false;retry=0;recoveryCount=0;recoveryIssue=RecoveryCore.Issue.NONE;lastPlayerError=0;rebufferCount=0;wasBuffering=false;lastSaved=-1;recoveryWatch.reset(SystemClock.elapsedRealtime(),startPosition);
         setVodLandscape(wantLandscape);playerBox.setVisibility(View.VISIBLE);title.setText(e.name);message("Abrindo vídeo…");configurePlaybackUi();createPlayer(http,qa);
         MediaItem.Builder item=new MediaItem.Builder().setUri(Uri.parse(e.url));
         String kind="auto".equals(e.format)?LibraryCore.format(e.url):e.format;
@@ -1417,7 +1421,7 @@ public class MainActivity extends Activity {
     }
     private void stop(boolean refresh){stop(refresh,false);}
     private void stop(boolean refresh,boolean keepVod){
-        cancelNext(false);remember(true);if(!keepVod){if(vodLandscape)setVodLandscape(false);else if(fullscreen){fullscreen=false;immersive();}}generation++;retryScheduled=false;waitingNetwork=false;
+        cancelNext(false);remember(true);if(!keepVod){if(vodLandscape)setVodLandscape(false);else if(fullscreen){fullscreen=false;immersive();}}generation++;cancelRetry(true);recoveryIssue=RecoveryCore.Issue.NONE;
         if(player!=null){ExoPlayer old=player;player=null;video.setPlayer(null);old.release();}
         current=null;activePolicy=null;qaMode=false;allowHttpForCurrent=false;activeStarted=false;frameRendered=false;configurePlaybackUi();
         if(playerBox!=null)arrangeWorkspace();
@@ -1427,29 +1431,63 @@ public class MainActivity extends Activity {
         try{ConnectivityManager cm=(ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);NetworkCapabilities caps=cm.getNetworkCapabilities(cm.getActiveNetwork());return caps!=null&&caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);}
         catch(Exception ex){return false;}
     }
+    private RecoveryCore.Issue classifyError(PlaybackException error){
+        boolean tls=false;int status=0;
+        for(Throwable t=error; t!=null; t=t.getCause()){
+            if(t instanceof javax.net.ssl.SSLException||t instanceof java.security.cert.CertificateException)tls=true;
+            if(t instanceof HttpDataSource.InvalidResponseCodeException)status=((HttpDataSource.InvalidResponseCodeException)t).responseCode;
+            if(t.getCause()==t)break;
+        }
+        int code=error.errorCode;
+        boolean network=code==PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED||code==PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT;
+        boolean live=code==PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW;
+        boolean unsupported=(code>=3000&&code<5000)||(code>=6000&&code<7000);
+        return RecoveryCore.classify(tls,status,network,live,unsupported);
+    }
+    private void cancelRetry(boolean refund){
+        if(retryScheduled&&refund)retry=Math.max(0,retry-1);
+        retryToken++;retryScheduled=false;waitingNetwork=false;
+    }
+    private boolean mayRetry(){return player!=null&&foreground&&player.getPlayWhenReady()&&!endedHandled&&player.getPlaybackSuppressionReason()==Player.PLAYBACK_SUPPRESSION_REASON_NONE;}
     private void scheduleRetry(){
-        if(player==null||retryScheduled||!foreground||!player.getPlayWhenReady())return;
-        if(!qaMode&&!online()){waitingNetwork=true;message("Sem internet. Aguardando conexão.");return;}
-        if(retry>=3){message("Limite de reconexão atingido. Pressione Reconectar.");return;}
-        waitingNetwork=false;retryScheduled=true;final int g=generation;long delay=new long[]{2000,5000,10000}[retry++];
+        if(!mayRetry()||retryScheduled||!recoveryIssue.retry)return;
+        if(!qaMode&&!online()){waitingNetwork=true;message(RecoveryCore.Issue.OFFLINE.label);return;}
+        long delay=RecoveryCore.delay(retry);
+        if(delay<0){waitingNetwork=false;message("Limite de reconexão atingido. Reconecte ou escolha outra fonte.");return;}
+        waitingNetwork=false;retryScheduled=true;retry++;final int g=generation,token=++retryToken;
+        message(recoveryIssue.label+" Tentativa "+retry+"/"+RecoveryCore.MAX_ATTEMPTS+" em "+delay/1000+" s.");
         handler.postDelayed(()->{
-            if(g!=generation)return;retryScheduled=false;
-            if(player==null||!foreground||!player.getPlayWhenReady()){retry=Math.max(0,retry-1);return;}
-            if(!qaMode&&!online()){retry=Math.max(0,retry-1);waitingNetwork=true;return;}
-            if(player.getPlaybackState()==Player.STATE_READY&&player.isPlaying())return;
-            player.prepare();player.play();stallSince=SystemClock.elapsedRealtime();
+            if(g!=generation||token!=retryToken)return;
+            retryScheduled=false;
+            if(!mayRetry()||!recoveryIssue.retry){retry=Math.max(0,retry-1);return;}
+            if(!qaMode&&!online()){retry=Math.max(0,retry-1);waitingNetwork=true;message(RecoveryCore.Issue.OFFLINE.label);return;}
+            if(player.getPlaybackState()==Player.STATE_READY&&player.isPlaying()&&recoveryIssue==RecoveryCore.Issue.NONE){retry=Math.max(0,retry-1);return;}
+            restartCurrent();
         },delay);
     }
-    private void manualReconnect(){if(player!=null){generation++;retryScheduled=false;retry=0;waitingNetwork=false;player.prepare();player.play();stallSince=SystemClock.elapsedRealtime();}}
+    private void restartCurrent(){
+        if(player==null||current==null)return;
+        boolean live=player.isCurrentMediaItemLive()||(!qaMode&&!vodEntry(current));
+        long pos=RecoveryCore.resume(player.getCurrentPosition(),player.getDuration(),live,player.getPlaybackState()==Player.STATE_ENDED);
+        recoveryCount++;endedHandled=false;frameRendered=false;lastPlayerError=0;
+        recoveryWatch.reset(SystemClock.elapsedRealtime(),pos);
+        player.stop();if(live)player.seekToDefaultPosition();else player.seekTo(pos);
+        player.prepare();player.play();
+    }
+    private void manualReconnect(){if(player!=null){generation++;cancelRetry(false);retry=0;recoveryIssue=RecoveryCore.Issue.NONE;restartCurrent();}}
     private final Runnable heartbeat=new Runnable(){@Override public void run(){
         if(foreground&&SystemClock.elapsedRealtime()-lastAutoTick>=60000){lastAutoTick=SystemClock.elapsedRealtime();checkOfficial(false);}
         if(foreground&&SystemClock.elapsedRealtime()-lastGuideTick>=30000){lastGuideTick=SystemClock.elapsedRealtime();refreshGuideLabels();}
         if(player!=null&&foreground){
             remember(false);long now=SystemClock.elapsedRealtime(),pos=player.getCurrentPosition();
-            if(waitingNetwork&&online()&&player.getPlayWhenReady())scheduleRetry();
-            if(player.isPlaying()&&Math.abs(lastProgress-pos)>100){lastProgress=pos;if(healthySince==0)healthySince=now;if(now-healthySince>30000)retry=0;stallSince=now;}
-            else if(player.getPlayWhenReady()&&player.getPlaybackState()==Player.STATE_BUFFERING&&now-stallSince>12000){healthySince=0;scheduleRetry();stallSince=now;}
-            else if(!player.getPlayWhenReady()){healthySince=0;stallSince=now;}
+            int state=player.getPlaybackState();
+            boolean eligible=state==Player.STATE_READY||state==Player.STATE_BUFFERING;
+            boolean stalled=recoveryWatch.observe(now,pos,mayRetry(),eligible,player.isPlaying());
+            if(recoveryWatch.recovered(now)){retry=0;recoveryIssue=RecoveryCore.Issue.NONE;cancelRetry(false);}
+            if(waitingNetwork&&online()&&mayRetry())scheduleRetry();
+            if(stalled&&!retryScheduled&&mayRetry()&&(recoveryIssue==RecoveryCore.Issue.NONE||recoveryIssue.retry)){
+                recoveryIssue=RecoveryCore.Issue.NETWORK;scheduleRetry();
+            }
         }
         handler.postDelayed(this,2000);
     }};
@@ -1493,6 +1531,7 @@ public class MainActivity extends Activity {
     void qaRepeat(){if(qaMode&&player!=null)player.setRepeatMode(Player.REPEAT_MODE_ONE);}
     long qaPosition(){return player==null?-1:player.getCurrentPosition();}
     boolean qaHasFrame(){return frameRendered&&player!=null&&player.getCurrentPosition()>250;}
+    int qaRecoveryCount(){return recoveryCount;}
     boolean qaHasError(){return player!=null&&player.getPlayerError()!=null;}
     @Override protected void onStart(){super.onStart();foreground=true;refreshGuideLabels();handler.postDelayed(()->{if(foreground&&!isDestroyed()){lastAutoTick=SystemClock.elapsedRealtime();checkOfficial(false);}},3000);}
     @Override protected void onStop(){foreground=false;cancelNext(false);if(player!=null){remember(true);player.pause();}super.onStop();}

@@ -98,7 +98,7 @@ jobs:
           fi
       - uses: actions/upload-artifact@v4
         with:
-          name: UltraTV-0.85-alpha-qa-debug
+          name: UltraTV-0.86-alpha-qa-debug
           path: |
             app/build/outputs/apk/debug/app-debug.apk
             app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
@@ -120,14 +120,14 @@ jobs:
           script: |
             gradle --no-daemon :app:connectedDebugAndroidTest
             mkdir -p build/mobile-report
-            adb pull /sdcard/Android/data/br.com.ultratv.nativeapp.qa085/files/epg-qa.png build/mobile-report/epg-qa.png || true
+            adb pull /sdcard/Android/data/br.com.ultratv.nativeapp.qa086/files/epg-qa.png build/mobile-report/epg-qa.png || true
             adb install -r app/build/outputs/apk/debug/app-debug.apk
-            python3 scripts/capture-085.py > build/mobile-report/capturas.txt 2>&1 || echo "Captura visual não concluída" >> build/mobile-report/capturas.txt
+            python3 scripts/capture-086.py > build/mobile-report/capturas.txt 2>&1 || echo "Captura visual não concluída" >> build/mobile-report/capturas.txt
       - name: Capturas da interface
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: UltraTV-0.85-Capturas-Android
+          name: UltraTV-0.86-Capturas-Android
           path: build/mobile-preview/*.png
           if-no-files-found: ignore
           retention-days: 7
@@ -135,7 +135,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: UltraTV-0.85-Android-QA-report
+          name: UltraTV-0.86-Android-QA-report
           path: |
             app/build/reports/androidTests/connected/
             app/build/outputs/androidTest-results/connected/
@@ -153,7 +153,7 @@ jobs:
           packages: platform-tools
       - uses: actions/download-artifact@v4
         with:
-          name: UltraTV-0.85-alpha-qa-debug
+          name: UltraTV-0.86-alpha-qa-debug
           path: build/tv-fixture
       - name: Habilitar KVM
         run: |
@@ -175,7 +175,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: UltraTV-0.85-Android-TV-report
+          name: UltraTV-0.86-Android-TV-report
           path: build/tv-report/
           if-no-files-found: ignore
           retention-days: 7

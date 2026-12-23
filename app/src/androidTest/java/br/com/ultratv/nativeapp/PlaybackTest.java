@@ -350,6 +350,28 @@ public class PlaybackTest {
         if(v instanceof android.view.ViewGroup){android.view.ViewGroup g=(android.view.ViewGroup)v;for(int i=0;i<g.getChildCount();i++)n+=countButtons(g.getChildAt(i),label);}
         return n;
     }
+    @Test public void reconnectKeepsVodPositionAndDecodesAgain(){
+        try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+            scenario.onActivity(a->{a.startQa(0);a.qaRepeat();});
+            java.util.concurrent.atomic.AtomicLong before=new java.util.concurrent.atomic.AtomicLong(-1);
+            long limit=SystemClock.elapsedRealtime()+25000;
+            while(SystemClock.elapsedRealtime()<limit&&before.get()<0){
+                scenario.onActivity(a->{long p=a.qaPosition();if(a.qaHasFrame()&&p>=900&&p<3500)before.set(p);});SystemClock.sleep(100);
+            }
+            assertTrue("Vídeo sintético não avançou antes de reconectar",before.get()>=900);
+            scenario.onActivity(a->{
+                long p=a.qaPosition();assertTrue(p>=0);
+                button(a.getWindow().getDecorView(),"Reconectar").performClick();
+                assertEquals(1,a.qaRecoveryCount());assertTrue("Reconexão não preservou posição do vídeo",a.qaPosition()>=Math.max(0,p-400));
+            });
+            AtomicBoolean decoded=new AtomicBoolean(false),error=new AtomicBoolean(false);
+            limit=SystemClock.elapsedRealtime()+25000;
+            while(SystemClock.elapsedRealtime()<limit&&!decoded.get()&&!error.get()){
+                scenario.onActivity(a->{decoded.set(a.qaHasFrame()&&a.qaPosition()>before.get()+150);error.set(a.qaHasError());});SystemClock.sleep(100);
+            }
+            assertFalse("Player sinalizou erro após reconexão",error.get());assertTrue("Vídeo não voltou a decodificar",decoded.get());
+        }
+    }
     @Test public void duplicateChannelsGroupedWithoutDeletingSources() throws Exception{
         android.content.Context ctx=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getTargetContext();
         SecureLibrary store=new SecureLibrary(ctx);java.util.List<LibraryCore.Entry> before=store.read();
