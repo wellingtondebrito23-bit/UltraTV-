@@ -7,7 +7,7 @@ android {
         minSdk 23
         targetSdk 35
         versionCode 87
-        versionName '0.87-alpha'
+        versionName '0.87-alpha-r2'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
         manifestPlaceholders = [ultraLabel: 'UltraTV']
     }
@@ -17,9 +17,9 @@ android {
     }
     buildTypes {
         debug {
-            applicationIdSuffix '.qa087'
+            applicationIdSuffix '.qa087r2'
             versionNameSuffix '-qa'
-            manifestPlaceholders = [ultraLabel: 'UltraTV QA 0.87']
+            manifestPlaceholders = [ultraLabel: 'UltraTV QA 0.87 R2']
         }
         release { minifyEnabled false }
     }

@@ -98,18 +98,31 @@ jobs:
           fi
       - uses: actions/upload-artifact@v4
         with:
-          name: UltraTV-0.87-alpha-qa-debug
+          name: UltraTV-0.87-r2-alpha-qa-debug
           path: |
             app/build/outputs/apk/debug/app-debug.apk
             app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
           if-no-files-found: error
           retention-days: 7
+  mobile:
+    needs: compile
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - uses: actions/download-artifact@v4
+        with:
+          name: UltraTV-0.87-r2-alpha-qa-debug
+          path: build/mobile-fixture
       - name: Habilitar KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Testar player em Android 35
+      - name: Testar APK instalado em Android 35
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -118,16 +131,12 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: |
-            gradle --no-daemon :app:connectedDebugAndroidTest
-            mkdir -p build/mobile-report
-            adb pull /sdcard/Android/data/br.com.ultratv.nativeapp.qa087/files/epg-qa.png build/mobile-report/epg-qa.png || true
-            adb install -r app/build/outputs/apk/debug/app-debug.apk
-            python3 scripts/capture-087.py > build/mobile-report/capturas.txt 2>&1 || echo "Captura visual não concluída" >> build/mobile-report/capturas.txt
+            bash scripts/run-mobile-qa.sh
       - name: Capturas da interface
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: UltraTV-0.87-Capturas-Android
+          name: UltraTV-0.87-r2-Capturas-Android
           path: build/mobile-preview/*.png
           if-no-files-found: ignore
           retention-days: 7
@@ -135,11 +144,8 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: UltraTV-0.87-Android-QA-report
-          path: |
-            app/build/reports/androidTests/connected/
-            app/build/outputs/androidTest-results/connected/
-            build/mobile-report/
+          name: UltraTV-0.87-r2-Android-QA-report
+          path: build/mobile-report/
           if-no-files-found: ignore
           retention-days: 7
   tv:
@@ -153,7 +159,7 @@ jobs:
           packages: platform-tools
       - uses: actions/download-artifact@v4
         with:
-          name: UltraTV-0.87-alpha-qa-debug
+          name: UltraTV-0.87-r2-alpha-qa-debug
           path: build/tv-fixture
       - name: Habilitar KVM
         run: |
@@ -175,7 +181,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: UltraTV-0.87-Android-TV-report
+          name: UltraTV-0.87-r2-Android-TV-report
           path: build/tv-report/
           if-no-files-found: ignore
           retention-days: 7

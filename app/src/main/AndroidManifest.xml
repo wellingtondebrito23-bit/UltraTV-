@@ -17,6 +17,8 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER"/>
+                <!-- Allow an implicit MAIN intent with this category in addition to the TV launcher component. -->
+                <category android:name="android.intent.category.DEFAULT"/>
             </intent-filter>
         </activity>
         <activity android:name=".MultiViewActivity" android:exported="false" android:resizeableActivity="true"/>
