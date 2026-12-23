@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Capture the original compiled APK on a clean Android emulator. No external media is requested."""
 import pathlib,re,subprocess,time,xml.etree.ElementTree as ET
-P="br.com.ultratv.nativeapp.qa081"
+P="br.com.ultratv.nativeapp.qa082"
 OUT=pathlib.Path("build/mobile-preview")
 OUT.mkdir(parents=True,exist_ok=True)
 def adb(*args, binary=False, timeout=35):
@@ -34,11 +34,20 @@ adb("shell","am","start","-W","-n",P+"/br.com.ultratv.nativeapp.MainActivity")
 time.sleep(2)
 shot("01-tv-ao-vivo")
 tap("Filmes");shot("02-filmes")
+tree=nodes()
+def bounds(label):
+    row=next(e for e in tree if e.attrib.get("text")==label and e.attrib.get("enabled")=="true")
+    return list(map(int,re.findall(r"\d+",row.attrib["bounds"])))
+first,second=bounds("Spring"),bounds("Elephants Dream")
+assert first[2]>first[0] and second[2]>second[0],(first,second)
+assert abs(first[1]-second[1])<8 and (first[2]<=second[0] or second[2]<=first[0]),(first,second)
+print("PASS responsive poster grid, Spring + Elephants Dream",flush=True)
 tap("Spring");shot("03-detalhe-filme")
 adb("shell","input","keyevent","4");time.sleep(.5)
 tap("Séries");shot("04-series")
 tap("Caminandes",prefix=True);shot("05-episodios")
 adb("shell","input","keyevent","4");time.sleep(.4)
+tap("Desenhos");shot("06-desenhos");tap("Big Buck Bunny");shot("07-detalhe-desenho");adb("shell","input","keyevent","4");time.sleep(.4)
 tap("Configurações");tap("Testes do aparelho",scroll=True);tap("MP4 local")
 # The built-in QA media is synthetic and is not an external film.
 try:
@@ -47,8 +56,8 @@ except Exception as e:
     print("Fullscreen action not in dump:",e,flush=True)
 adb("shell","cmd","window","user-rotation","lock","1")
 time.sleep(1.4)
-shot("06-player-paisagem-qa")
+shot("08-player-paisagem-qa")
 # Player surface can render after layout and decoder startup.
-time.sleep(.8);shot("07-player-paisagem-qa")
+time.sleep(.8);shot("09-player-paisagem-qa")
 adb("shell","cmd","window","user-rotation","free")
 print("Screenshot capture complete",flush=True)
