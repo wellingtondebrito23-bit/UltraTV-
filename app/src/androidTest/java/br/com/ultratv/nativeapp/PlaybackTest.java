@@ -291,13 +291,13 @@ public class PlaybackTest {
             try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
                 scenario.onActivity(activity->{
                     android.view.View root=activity.getWindow().getDecorView();
-                    button(root,"Séries").performClick();android.widget.Button series=button(root,"Série Sintética • 2 temp. • 3 ep. • QA");
+                    button(root,"Séries").performClick();android.widget.Button series=button(root,"Série Sintética\n2 temp. · 3 ep.");
                     assertNotNull("Série agrupada não encontrada",series);series.performClick();
                     assertNotNull(button(root,"Temporada 1"));assertNotNull(button(root,"Temporada 2"));
                     button(root,"Temporada 2").performClick();assertNotNull(button(root,"Série Sintética S02E01"));assertNull(button(root,"Série Sintética S01E01"));
                     button(root,"Série Sintética S02E01").performClick();assertNotNull(button(root,"Assistir"));
                     assertNotNull(button(root,"Temporadas e episódios"));activity.onBackPressed();assertNotNull(button(root,"Temporada 2"));
-                    activity.onBackPressed();assertNotNull(button(root,"Série Sintética • 2 temp. • 3 ep. • QA"));
+                    activity.onBackPressed();assertNotNull(button(root,"Série Sintética\n2 temp. · 3 ep."));
                     button(root,"Filmes").performClick();button(root,"Filme Sintético").performClick();assertNotNull(button(root,"Continuar assistindo"));assertNotNull(button(root,"Recomeçar"));
                     assertNotNull(button(root,"☆ Minha lista"));button(root,"☆ Minha lista").performClick();assertNotNull(button(root,"★ Remover da minha lista"));
                     activity.onBackPressed();assertNotNull(button(root,"Filme Sintético"));
@@ -380,7 +380,8 @@ public class PlaybackTest {
                 android.view.View root=a.getWindow().getDecorView();
                 tv.set((a.getResources().getConfiguration().uiMode&android.content.res.Configuration.UI_MODE_TYPE_MASK)==android.content.res.Configuration.UI_MODE_TYPE_TELEVISION);
                 button(root,"Filmes").performClick();assertNotNull(button(root,"Spring"));assertNotNull(button(root,"Elephants Dream"));
-                button(root,"Séries").performClick();assertNotNull(button(root,"Caminandes • 1 temp. • 2 ep. • Caminandes • catálogo aberto"));
+                assertTrue(containsText(root,"3 títulos"));assertTrue(containsText(root,"Filmes"));assertNotNull(button(root,"Spring").getCompoundDrawables()[1]);
+                button(root,"Séries").performClick();android.widget.Button cam=button(root,"Caminandes\n1 temp. · 2 ep.");assertNotNull(cam);assertTrue(cam.getContentDescription().toString().contains("Caminandes • catálogo aberto"));
                 if(!tv.get())a.setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
             });
             if(!tv.get()){

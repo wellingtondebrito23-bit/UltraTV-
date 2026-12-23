@@ -70,3 +70,10 @@ Não há APK para Tizen (Samsung), webOS (LG) ou iOS. Não há catálogo ilimita
 - Filmes, séries e animação sob demanda: player em paisagem no Android móvel, retornando à orientação anterior ao parar. Android TV mantém a orientação nativa. Seletor de qualidade, áudio, legendas e avanço preservados.
 - Catálogo inicial com três curtas e dois episódios de Caminandes em HTTPS, com atribuição Creative Commons no detalhe. O catálogo padrão é aditivo em perfis não restritos; as fontes e os dados locais existentes têm prioridade. Não inclui filmes comerciais sem autorização. Disponibilidade da mídia remota e compatibilidade de codec dependem do aparelho; fixtures locais são sintéticas e usadas somente em QA.
 - APK QA usa identificador separado para proteger instalações anteriores; não substitui dados da versão instalada.
+
+## 0.83 QA — organização visual
+- Cabeçalho de seção e contagem separados; navegação horizontal com menos bordas, mantendo foco do controle remoto.
+- Cartões com título e contagem compacta de temporadas/episódios, descrição de acessibilidade integral, e marcador de reprodução quando a capa não existe.
+- Ação Assistir com cor primária, créditos e ferramentas secundárias abaixo; filtros não aparecem quando não têm efeito.
+- Não altera fontes, dados do usuário, licenças nem funcionamento de reprodução.
+- Testes de apresentação adicionais; APK dedicado à homologação.
