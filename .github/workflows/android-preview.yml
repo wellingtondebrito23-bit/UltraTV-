@@ -1,10 +1,10 @@
-name: UltraTV 0.83 - capturas reais
+name: UltraTV 0.84 - capturas reais
 on:
   push:
     branches: [qa/android-063]
     paths:
       - '.github/workflows/android-preview.yml'
-      - 'scripts/capture-mobile-preview.py'
+      - 'scripts/capture-084.py'
 permissions:
   contents: read
   actions: read
@@ -19,8 +19,8 @@ jobs:
           packages: platform-tools
       - uses: actions/download-artifact@v4
         with:
-          name: UltraTV-0.83-alpha-qa-debug
-          run-id: 51350030719
+          name: UltraTV-0.84-alpha-qa-debug
+          run-id: 51360051962
           github-token: ${{ github.token }}
           path: build/mobile-preview-fixture
       - name: Habilitar KVM
@@ -28,7 +28,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Capturar o APK 0.83 original no Android 15
+      - name: Capturar o APK 0.84 original no Android 15
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -38,11 +38,11 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: |
             adb install -r build/mobile-preview-fixture/debug/app-debug.apk
-            python3 scripts/capture-mobile-preview.py
+            python3 scripts/capture-084.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: UltraTV-0.83-Capturas-Android
+          name: UltraTV-0.84-Capturas-Android
           path: build/mobile-preview/*.png
           if-no-files-found: error
           retention-days: 7
