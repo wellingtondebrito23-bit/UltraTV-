@@ -105,7 +105,7 @@ public final class LibraryCore {
         for(Entry e:parsed){
             if(!permitted(e.url,false)||"Transmissão HLS".equals(e.name))continue;
             String category=e.category;
-            if(category.equals("A revisar"))category="TV ao vivo";
+            if(Arrays.asList("A revisar","Filmes","Séries").contains(category))category="TV ao vivo";
             // "Música" in the country's TV playlist is not proof that a source is audio-only.
             if(category.equals("Rádios")&&!normalize(e.group+" "+e.name).matches(".*(radio|\\bfm\\b).*"))category="TV ao vivo";
             result.add(new Entry(e.name,e.url,e.group,category,e.format,"m3ucl-br",e.tvgId));
@@ -139,7 +139,7 @@ public final class LibraryCore {
         return out;
     }
     public static boolean live(Entry e){
-        return e.category.equals("TV ao vivo")||(!e.tvgId.isEmpty()&&(e.category.equals("Esportes")||e.category.equals("Infantil")||e.category.equals("Animes")));
+        return e.category.equals("TV ao vivo")||("m3ucl-br".equals(e.batch)&&!e.category.equals("Rádios"))||(!e.tvgId.isEmpty()&&(e.category.equals("Esportes")||e.category.equals("Infantil")||e.category.equals("Animes")));
     }
     public static List<Entry> organizeChannels(List<Entry> input,String group,boolean favoritesFirst){
         ArrayList<Entry> out=new ArrayList<>();
