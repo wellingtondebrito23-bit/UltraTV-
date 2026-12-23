@@ -4,7 +4,7 @@ import subprocess
 import time
 import xml.etree.ElementTree as ET
 
-PACKAGE = "br.com.ultratv.nativeapp.qa083"
+PACKAGE = "br.com.ultratv.nativeapp.qa084"
 PRIMARY = ("TV ao vivo", "Filmes", "Séries", "Esportes", "Desenhos", "Animes")
 
 def adb(*args):

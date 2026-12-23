@@ -1,5 +1,13 @@
-# UltraTV Android / Android TV 0.80-alpha
+# UltraTV Android / Android TV 0.84-alpha
 Aplicativo nativo independente para Android 6+ (alvo 35), Google TV e Android TV, com player AndroidX Media3. A interface usa foco direcional, navegação por toque, tela cheia e launcher de TV. Não depende de uma WebView nem de uma conta de streaming própria. Nenhuma lista comercial ou conteúdo protegido de terceiros está incluído. O servidor web 0.64 permanece separado e não é modificado.
+
+## Revisão 0.84 — organização sem duplicação
+- Barra única TV ao vivo, Filmes, Séries, Esportes, Desenhos, Animes, Rádios, Minha lista, Continuar e Agenda. Gestão de fontes pendentes em Configurações.
+- Lista Brasil no estado inicial sem canais e, para atualizar/importar, em Configurações. Filtros de grupo/ordenação e multitelas só quando úteis; recentes pela aba Recentes; último canal durante reprodução quando existe outro canal no histórico.
+- Configurações agrupadas por tarefa; um ajuste do player engloba áudio, qualidade, legendas, proporção e velocidade de VOD. Diagnóstico separado. Controle Media3 nativo faz avanço/retrocesso de 10 s; tela cheia já automática no celular.
+- Filmes e animações agrupados por metadados de origem, sem copiar fontes ou progressos. Série com uma temporada não repete filtro Todas + Temporada 1. Grupos e catálogos vazios não inventam conteúdo.
+- 237 verificações de núcleo passaram localmente; APK/20 testes de instrumentação Android e Android TV em homologação. A lista oficial BR.m3u e streams externos ainda não validados.
+- Perfis, guias, backups, sincronização e bibliotecas não foram alterados. A atualização automática de listas, verificação remota de canais e integração Smart TV física exigem homologação adicional.
 
 ## Compilação
 Requisitos: JDK 17, SDK Android 35, Android Gradle Plugin 8.7.3, Gradle 8.9 e FFmpeg. Em um diretório limpo, execute:
@@ -8,7 +16,7 @@ bash scripts/test-core.sh
 bash scripts/generate-media.sh
 gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
 ```
-APK experimental: app/build/outputs/apk/debug/app-debug.apk (UltraTV QA 0.80, pacote separado .qa080). Pode coexistir com os APKs 0.63 a 0.68; cada compilação debug pode usar certificado diferente, portanto ainda não é atualização assinada estável. Não é uma versão de distribuição assinada para produção. A workflow GitHub Actions executa os testes puros, restaura por hash SHA-256 as mídias sintéticas da compilação 0.63 aprovada, ou as gera com FFmpeg em caso de indisponibilidade; compila e executa a instrumentação no Android 35. Na branch pública entram apenas código, recursos originais e instruções; o runner recupera somente os 20 arquivos originais de laboratório de um artefato anterior (cache verificado) ou gera novos. A instalação alternativa do FFmpeg tem tempo limite. Em aparelho/emulador conectado: `gradle :app:connectedDebugAndroidTest`.
+APK experimental: app/build/outputs/apk/debug/app-debug.apk (UltraTV QA 0.84, pacote separado .qa084). Pode coexistir com os APKs 0.63 a 0.68; cada compilação debug pode usar certificado diferente, portanto ainda não é atualização assinada estável. Não é uma versão de distribuição assinada para produção. A workflow GitHub Actions executa os testes puros, restaura por hash SHA-256 as mídias sintéticas da compilação 0.63 aprovada, ou as gera com FFmpeg em caso de indisponibilidade; compila e executa a instrumentação no Android 35. Na branch pública entram apenas código, recursos originais e instruções; o runner recupera somente os 20 arquivos originais de laboratório de um artefato anterior (cache verificado) ou gera novos. A instalação alternativa do FFmpeg tem tempo limite. Em aparelho/emulador conectado: `gradle :app:connectedDebugAndroidTest`.
 
 ## Descoberta e canais recentes 0.80
 - Histórico local somente para canais cujo motor de reprodução iniciou de fato, com no máximo 30 exibidos; último canal e filtro de favoritos. Separado por perfil e cifrado com a biblioteca. Histórico excluído de backups e sincronização; pode ser limpo sem apagar favoritos.

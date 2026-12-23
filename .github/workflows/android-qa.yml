@@ -98,7 +98,7 @@ jobs:
           fi
       - uses: actions/upload-artifact@v4
         with:
-          name: UltraTV-0.83-alpha-qa-debug
+          name: UltraTV-0.84-alpha-qa-debug
           path: |
             app/build/outputs/apk/debug/app-debug.apk
             app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
@@ -120,12 +120,21 @@ jobs:
           script: |
             gradle --no-daemon :app:connectedDebugAndroidTest
             mkdir -p build/mobile-report
-            adb pull /sdcard/Android/data/br.com.ultratv.nativeapp.qa083/files/epg-qa.png build/mobile-report/epg-qa.png || true
+            adb pull /sdcard/Android/data/br.com.ultratv.nativeapp.qa084/files/epg-qa.png build/mobile-report/epg-qa.png || true
+            python3 scripts/capture-084.py > build/mobile-report/capturas.txt 2>&1 || echo "Captura visual não concluída" >> build/mobile-report/capturas.txt
+      - name: Capturas da interface
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: UltraTV-0.84-Capturas-Android
+          path: build/mobile-preview/*.png
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Relatório instrumentação
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: UltraTV-0.83-Android-QA-report
+          name: UltraTV-0.84-Android-QA-report
           path: |
             app/build/reports/androidTests/connected/
             app/build/outputs/androidTest-results/connected/
@@ -143,7 +152,7 @@ jobs:
           packages: platform-tools
       - uses: actions/download-artifact@v4
         with:
-          name: UltraTV-0.83-alpha-qa-debug
+          name: UltraTV-0.84-alpha-qa-debug
           path: build/tv-fixture
       - name: Habilitar KVM
         run: |
@@ -165,7 +174,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: UltraTV-0.83-Android-TV-report
+          name: UltraTV-0.84-Android-TV-report
           path: build/tv-report/
           if-no-files-found: ignore
           retention-days: 7

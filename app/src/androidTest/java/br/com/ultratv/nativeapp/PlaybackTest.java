@@ -34,7 +34,7 @@ public class PlaybackTest {
             scenario.onActivity(a->{
                 android.view.View root=a.getWindow().getDecorView();
                 android.widget.Button home=button(root,"TV ao vivo"),films=button(root,"Filmes"),series=button(root,"Séries"),list=button(root,"Minha lista"),settings=button(root,"Configurações");
-                assertNotNull(home);assertNotNull(films);assertNotNull(series);assertNotNull(list);assertNotNull(settings);
+                assertNotNull(home);assertNotNull(films);assertNotNull(series);assertNotNull(list);assertNotNull(settings);assertNull(button(root,"Fontes"));assertNull(button(root,"Programação"));assertNull(button(root,"A revisar"));
                 assertTrue(home.isSelected());films.performClick();assertTrue(films.isSelected());assertFalse(home.isSelected());
                 series.performClick();assertTrue(series.isSelected());list.performClick();assertTrue(list.isSelected());
                 home.performClick();assertTrue(home.isSelected());assertNotNull(button(root,"Carregar lista oficial • Brasil"));assertNull(button(root,"Início"));
@@ -52,8 +52,8 @@ public class PlaybackTest {
                 live.performClick();assertTrue(live.isSelected());
                 assertTrue(containsText(root,"Escolha um canal"));
                 a.startQa(0);
-                assertTrue(button(root,"Ultra Vision").isShown());assertTrue(button(root,"Ultra Audio").isShown());
-                assertTrue(button(root,"Ultra Network").isShown());assertTrue(button(root,"Ultra Adaptive").isShown());
+                assertTrue(button(root,"Ajustes do player").isShown());assertTrue(button(root,"Diagnóstico").isShown());
+                assertNull(button(root,"Ultra Audio"));assertNull(button(root,"Ultra Network"));
                 button(root,"Tela cheia").performClick();assertFalse(home.isShown());
                 a.onBackPressed();assertTrue(home.isShown());assertTrue(live.isSelected());
                 button(root,"Parar").performClick();assertFalse(button(root,"Tela cheia").isShown());
@@ -73,7 +73,7 @@ public class PlaybackTest {
             byte[] backup=BackupCodec.seal(loaded,"Frase de QA somente".toCharArray());
             assertEquals(0,BackupCodec.open(backup,"Frase de QA somente".toCharArray()).get(0).lastPlayed);
             try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
-                scenario.onActivity(activity->{android.view.View root=activity.getWindow().getDecorView();assertTrue(containsText(root,"Canais recentes"));button(root,"TV ao vivo").performClick();assertNotNull(button(root,"Recentes"));button(root,"Recentes").performClick();assertTrue(containsText(root,"QA Recentes"));});
+                scenario.onActivity(activity->{android.view.View root=activity.getWindow().getDecorView();assertNull(button(root,"Canais recentes"));button(root,"TV ao vivo").performClick();assertNotNull(button(root,"Recentes"));button(root,"Recentes").performClick();assertTrue(containsText(root,"QA Recentes"));});
             }
         }finally{store.write(before);}
     }
@@ -131,7 +131,7 @@ public class PlaybackTest {
             }
             try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
                 scenario.onActivity(a->{android.view.View root=a.getWindow().getDecorView();assertNotNull(button(root,"TV ao vivo"));button(root,"TV ao vivo").performClick();
-                    assertNotNull(button(root,"Guia EPG"));assertNotNull(button(root,"Todos os grupos"));assertNotNull(button(root,"Favoritos primeiro"));
+                    assertNull(button(root,"Guia EPG"));assertNull(button(root,"Todos os grupos"));assertNull(button(root,"Favoritos primeiro"));
                 });
                 AtomicBoolean visible=new AtomicBoolean(false);long deadline=SystemClock.elapsedRealtime()+8000;
                 while(!visible.get()&&SystemClock.elapsedRealtime()<deadline){scenario.onActivity(a->{
@@ -149,7 +149,7 @@ public class PlaybackTest {
                     }
                 }catch(Exception ex){System.out.println("Captura QA indisponível.");}
 
-                scenario.onActivity(a->{android.view.View root=a.getWindow().getDecorView();button(root,"Favoritos primeiro").performClick();assertNotNull(button(root,"Ordem A–Z"));
+                scenario.onActivity(a->{android.view.View root=a.getWindow().getDecorView();assertNull(button(root,"Favoritos primeiro"));
                     button(root,"Agenda").performClick();
                     assertTrue(containsText(root,"Programa Sintético Agora"));assertNotNull(button(root,"Abrir canal"));
                 });
@@ -343,6 +343,16 @@ public class PlaybackTest {
                 assertNotNull(soundB);soundB.performClick();
                 assertTrue(soundB.isSelected());assertTrue(a.qaOneAudioAtMost());
             });
+        }
+    }
+    @Test public void consolidatedPlayerOptions(){
+        try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+            scenario.onActivity(a->{a.startQa(0);android.view.View root=a.getWindow().getDecorView();assertNotNull(button(root,"Ajustes do player"));assertNull(button(root,"Ultra Audio"));assertNull(button(root,"Ultra Network"));assertNull(button(root,"−10 s"));button(root,"Ajustes do player").performClick();});
+            android.app.UiAutomation automation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getUiAutomation();
+            boolean options=false;long deadline=SystemClock.elapsedRealtime()+5000;
+            while(!options&&SystemClock.elapsedRealtime()<deadline){android.view.accessibility.AccessibilityNodeInfo node=automation.getRootInActiveWindow();if(node!=null){options=!node.findAccessibilityNodeInfosByText("Velocidade").isEmpty()&&!node.findAccessibilityNodeInfosByText("Qualidade").isEmpty()&&!node.findAccessibilityNodeInfosByText("Legendas").isEmpty();node.recycle();}if(!options)SystemClock.sleep(100);}
+            assertTrue("Ajustes unificados não foram exibidos",options);
+            automation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK);
         }
     }
     @Test public void playbackModeAndDiagnostics(){
