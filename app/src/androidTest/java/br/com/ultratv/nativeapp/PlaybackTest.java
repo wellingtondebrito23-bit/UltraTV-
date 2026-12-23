@@ -85,7 +85,7 @@ public class PlaybackTest {
                 assertNotNull(home);home.performClick();
                 a.startQa(0);
                 android.widget.Button full=button(root,"Tela cheia");
-                assertNotNull(full);full.performClick();assertFalse(home.isShown());
+                assertNotNull(full);full.performClick();assertFalse(home.isShown());assertEquals("Sair da tela cheia",full.getText().toString());
                 a.onBackPressed();assertTrue(home.isShown());assertTrue(home.isSelected());
                 android.widget.Button stop=button(root,"Parar");assertNotNull(stop);stop.performClick();
                 assertTrue(home.isShown());assertTrue(home.isSelected());assertFalse(full.isShown());
@@ -475,7 +475,7 @@ public class PlaybackTest {
                 scenario.onActivity(a->{
                     android.view.View root=a.getWindow().getDecorView();
                     assertEquals(1,countButtons(root,"Carregar lista oficial • Brasil"));
-                    assertTrue(button(root,"Carregar lista oficial • Brasil").isShown());
+                    assertTrue(button(root,"Carregar lista oficial • Brasil").isShown());assertTrue(a.qaCatalogOnly());
                     assertFalse(shownText(root,"Escolha um canal"));assertFalse(shownText(root,"0 canais"));assertFalse(shownText(root,"Nenhum canal nesta seleção."));
                     assertTrue(shownText(root,"Adicione canais para começar a assistir."));
                     android.widget.EditText edit=findEdit(root);assertNotNull(edit);assertFalse(edit.isShown());
@@ -484,7 +484,7 @@ public class PlaybackTest {
             }
             store.write(java.util.Collections.singletonList(new LibraryCore.Entry("Canal de QA","https://example.test/live","QA","TV ao vivo","hls","fixture")));
             try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
-                scenario.onActivity(a->{android.view.View root=a.getWindow().getDecorView();assertTrue(findEdit(root).isShown());assertTrue(shownText(root,"Escolha um canal"));assertNull(button(root,"Carregar lista oficial • Brasil"));});
+                scenario.onActivity(a->{android.view.View root=a.getWindow().getDecorView();assertTrue(findEdit(root).isShown());assertFalse(shownText(root,"Escolha um canal"));assertTrue(a.qaCatalogOnly());assertNull(button(root,"Carregar lista oficial • Brasil"));});
             }
         }finally{store.write(before);}
     }
@@ -548,6 +548,109 @@ public class PlaybackTest {
                 awaitRemoteState(scenario,false,false);
             }else scenario.onActivity(a->{button(a.getWindow().getDecorView(),"Parar").performClick();assertFalse(a.qaPlayerPresent());});
         }
+    }
+    /** Local-only HTTP fixture serves the original synthetic film, never a third-party stream. */
+    private static final class LocalClip implements AutoCloseable {
+        final java.net.ServerSocket server;
+        final Thread thread;
+        final java.util.concurrent.atomic.AtomicInteger requests=new java.util.concurrent.atomic.AtomicInteger();
+        final byte[] data;
+        LocalClip(android.content.Context ctx)throws Exception{
+            try(java.io.InputStream in=ctx.getAssets().open("media/qa.mp4");java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){
+                byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1){out.write(buf,0,n);if(out.size()>2000000)throw new java.io.IOException("Fixture too large");}data=out.toByteArray();
+            }
+            server=new java.net.ServerSocket(0,8,java.net.InetAddress.getByName("127.0.0.1"));
+            thread=new Thread(()->{
+                while(!server.isClosed()){
+                    try(java.net.Socket sock=server.accept()){
+                        sock.setSoTimeout(3000);
+                        java.io.BufferedReader reader=new java.io.BufferedReader(new java.io.InputStreamReader(sock.getInputStream(),java.nio.charset.StandardCharsets.US_ASCII));
+                        String line=reader.readLine();if(line==null)continue;boolean head=line.startsWith("HEAD ");int first=0,last=data.length-1;boolean partial=false;
+                        for(int k=0;k<80;k++){
+                            line=reader.readLine();if(line==null||line.isEmpty())break;
+                            if(line.toLowerCase(java.util.Locale.ROOT).startsWith("range: bytes=")){
+                                String[] range=line.substring(13).trim().split("-",2);
+                                if(range.length==2&&!range[0].isEmpty()){first=Integer.parseInt(range[0]);if(!range[1].isEmpty())last=Math.min(last,Integer.parseInt(range[1]));partial=true;}
+                            }
+                        }
+                        if(first<0||first>last||last>=data.length)continue;
+                        requests.incrementAndGet();
+                        java.io.OutputStream out=sock.getOutputStream();
+                        String h="HTTP/1.1 "+(partial?"206 Partial Content":"200 OK")+"\r\nContent-Type: video/mp4\r\nAccept-Ranges: bytes\r\nContent-Length: "+(last-first+1)+"\r\nConnection: close\r\n";
+                        if(partial)h+="Content-Range: bytes "+first+"-"+last+"/"+data.length+"\r\n";
+                        out.write((h+"\r\n").getBytes(java.nio.charset.StandardCharsets.US_ASCII));if(!head)out.write(data,first,last-first+1);out.flush();
+                    }catch(Exception e){if(server.isClosed())break;}
+                }
+            },"ultratv-loopback-qa");
+            thread.setDaemon(true);thread.start();
+        }
+        String url(String name){return "http://127.0.0.1:"+server.getLocalPort()+"/"+name+".mp4";}
+        @Override public void close()throws Exception{server.close();thread.join(3500);}
+    }
+    private void clickActiveDialog(String label){
+        android.app.UiAutomation automation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getUiAutomation();
+        long deadline=SystemClock.elapsedRealtime()+8000;
+        while(SystemClock.elapsedRealtime()<deadline){
+            android.view.accessibility.AccessibilityNodeInfo root=automation.getRootInActiveWindow();
+            if(root!=null){
+                try{
+                    for(android.view.accessibility.AccessibilityNodeInfo node:root.findAccessibilityNodeInfosByText(label)){
+                        try{if(node.getText()!=null&&label.equalsIgnoreCase(node.getText().toString())&&node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)){SystemClock.sleep(200);return;}}finally{node.recycle();}
+                    }
+                }finally{root.recycle();}
+            }
+            SystemClock.sleep(100);
+        }
+        fail("Ação de diálogo indisponível: "+label);
+    }
+    private void awaitLocalFrame(ActivityScenario<MainActivity> scenario){
+        AtomicBoolean frame=new AtomicBoolean(false),error=new AtomicBoolean(false);long end=SystemClock.elapsedRealtime()+25000;
+        while(SystemClock.elapsedRealtime()<end&&!frame.get()&&!error.get()){
+            scenario.onActivity(a->{frame.set(a.qaHasFrame());error.set(a.qaHasError());});SystemClock.sleep(100);
+        }
+        assertFalse("Fonte sintética local reportou erro",error.get());assertTrue("Fonte sintética local não decodificou",frame.get());
+    }
+    private void captureSelectionQa(android.content.Context ctx,String name){
+        try{
+            android.graphics.Bitmap screenshot=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getUiAutomation().takeScreenshot();
+            if(screenshot!=null){
+                try{
+                    java.io.File dir=ctx.getExternalFilesDir(null);
+                    if(dir!=null)try(java.io.FileOutputStream out=new java.io.FileOutputStream(new java.io.File(dir,name+".png"))){screenshot.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out);}
+                }finally{screenshot.recycle();}
+            }
+        }catch(Exception e){System.out.println("Captura seleção QA indisponível.");}
+    }
+    @Test public void catalogOnlyUntilExplicitMediaSelection() throws Exception{
+        android.content.Context ctx=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getTargetContext();
+        SecureLibrary store=new SecureLibrary(ctx);java.util.List<LibraryCore.Entry> before=store.read();
+        try(LocalClip clip=new LocalClip(ctx)){
+            store.write(java.util.Arrays.asList(new LibraryCore.Entry("Canal QA Local",clip.url("canal"),"QA","TV ao vivo","file","local-fixture"),
+                new LibraryCore.Entry("Filme QA Local",clip.url("filme"),"QA","Filmes","file","local-fixture")));
+            try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+                scenario.onActivity(a->{assertTrue(a.qaCatalogOnly());assertFalse(a.qaPlaybackAreaVisible());});
+                AtomicBoolean width=new AtomicBoolean(false);long layoutEnd=SystemClock.elapsedRealtime()+5000;
+                while(SystemClock.elapsedRealtime()<layoutEnd&&!width.get()){scenario.onActivity(a->width.set(a.qaFullCatalogWidth()));SystemClock.sleep(100);}
+                assertTrue("Catálogo inicial não ocupa toda a largura",width.get());assertEquals(0,clip.requests.get());captureSelectionQa(ctx,"catalogo-sem-player-qa");
+                scenario.onActivity(a->{android.view.View root=a.getWindow().getDecorView();button(root,"▶ Canal QA Local • HTTP").performClick();assertTrue(a.qaCatalogOnly());});
+                assertEquals("Nenhuma mídia deve abrir antes da confirmação",0,clip.requests.get());clickActiveDialog("Cancelar");
+                scenario.onActivity(a->{assertTrue(a.qaCatalogOnly());button(a.getWindow().getDecorView(),"▶ Canal QA Local • HTTP").performClick();});
+                clickActiveDialog("Reproduzir HTTP");awaitLocalFrame(scenario);
+                assertTrue(clip.requests.get()>0);captureSelectionQa(ctx,"player-apos-clique-qa");
+                scenario.onActivity(a->{assertTrue(a.qaPlaybackAreaVisible());assertTrue(a.qaPlayerPresent());button(a.getWindow().getDecorView(),"Parar").performClick();assertTrue(a.qaCatalogOnly());});
+                SystemClock.sleep(200);captureSelectionQa(ctx,"catalogo-apos-parar-qa");
+                scenario.onActivity(a->button(a.getWindow().getDecorView(),"▶ Canal QA Local • HTTP").performClick());
+                clickActiveDialog("Reproduzir HTTP");awaitLocalFrame(scenario);
+                scenario.onActivity(a->{button(a.getWindow().getDecorView(),"Filmes").performClick();assertTrue(a.qaCatalogOnly());});
+                int beforeFilm=clip.requests.get();
+                scenario.onActivity(a->{android.view.View root=a.getWindow().getDecorView();button(root,"Filme QA Local").performClick();assertTrue(a.qaCatalogOnly());});
+                assertEquals("Abrir capa não deve iniciar o vídeo",beforeFilm,clip.requests.get());
+                scenario.onActivity(a->button(a.getWindow().getDecorView(),"Assistir").performClick());
+                clickActiveDialog("Reproduzir HTTP");awaitLocalFrame(scenario);
+                scenario.onActivity(a->{assertTrue(a.qaCinemaMode());assertTrue(a.qaPlaybackAreaVisible());assertFalse(button(a.getWindow().getDecorView(),"TV ao vivo").isShown());a.onBackPressed();assertTrue(a.qaCatalogOnly());android.widget.Button watch=button(a.getWindow().getDecorView(),"Assistir"),resume=button(a.getWindow().getDecorView(),"Continuar assistindo");assertTrue(watch!=null&&watch.isShown()||resume!=null&&resume.isShown());});
+                System.out.println("PASS LOAD_ON_SELECTION: full catalog, canceled selection, local stream, stop, tab switch, film details, landscape, back");
+            }
+        }finally{store.write(before);}
     }
     @Test public void decodeMp4(){decodeAndAdvance(0);}
     @Test public void decodeHls(){decodeAndAdvance(1);}

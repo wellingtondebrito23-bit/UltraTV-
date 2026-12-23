@@ -109,7 +109,7 @@ public class MainActivity extends Activity {
     private PlayerView video;
     private LinearLayout radioPanel;private Button radioToggle;
     private final List<View> videoActions=new ArrayList<>();
-    private LinearLayout outer, root, catalog, playerBox, filters, primaryNav, workspace, libraryPane, idleCard, resumePanel;
+    private LinearLayout outer, root, catalog, playerBox, filters, primaryNav, workspace, libraryPane, resumePanel;
     private View navScroll, playerControls;
     private boolean pipMode=false, vodLandscape=false, qaTvCinema=false;
     private int previousOrientation=android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
@@ -244,12 +244,9 @@ public class MainActivity extends Activity {
         workspace=new LinearLayout(this);workspace.setOrientation(LinearLayout.VERTICAL);root.addView(workspace,new LinearLayout.LayoutParams(-1,0,1));
         playerBox=new LinearLayout(this);playerBox.setOrientation(LinearLayout.VERTICAL);playerBox.setVisibility(View.GONE);workspace.addView(playerBox,new LinearLayout.LayoutParams(-1,-2));
         title=text("Reprodução",isTv?20:15,TEXT,true);title.setSingleLine(true);title.setEllipsize(TextUtils.TruncateAt.END);playerBox.addView(title);playerStatus=text("",12,ACCENT,false);playerStatus.setMaxLines(2);playerStatus.setVisibility(View.GONE);playerBox.addView(playerStatus);
-        idleCard=new LinearLayout(this);idleCard.setOrientation(LinearLayout.VERTICAL);idleCard.setGravity(Gravity.CENTER);idleCard.setPadding(px(8),px(3),px(8),px(3));idleCard.setBackground(shape(0xff101e30,0xff34475b,1));
-        idleCard.addView(text("▷",isTv?36:0,ACCENT,true));if(!isTv)idleCard.getChildAt(0).setVisibility(View.GONE);idleCard.addView(text("Escolha um canal",isTv?17:14,TEXT,true));
-        idleCard.setVisibility(View.GONE);playerBox.addView(idleCard,new LinearLayout.LayoutParams(-1,px(160)));
         video=new PlayerView(this);video.setUseController(true);View nativeSettings=video.findViewById(androidx.media3.ui.R.id.exo_settings);if(nativeSettings!=null)nativeSettings.setVisibility(View.GONE);video.setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING);video.setBackgroundColor(Color.BLACK);
         video.setControllerShowTimeoutMs(4000);video.setControllerHideOnTouch(true);video.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener) visibility->updateVodControls());
-        video.setFocusable(true);playerBox.addView(video,new LinearLayout.LayoutParams(-1,px(isTv?235:185)));
+        video.setFocusable(true);video.setVisibility(View.GONE);playerBox.addView(video,new LinearLayout.LayoutParams(-1,px(isTv?235:185)));
         radioPanel=new LinearLayout(this);radioPanel.setOrientation(LinearLayout.VERTICAL);radioPanel.setPadding(px(16),px(12),px(16),px(12));radioPanel.setBackground(shape(0xff193746,0xff385b68,1));
         radioPanel.addView(text("Reprodução de áudio",18,ACCENT,true));radioToggle=button("Pausar",()->{if(player!=null){if(player.getPlaybackState()==Player.STATE_ENDED){player.seekToDefaultPosition();player.prepare();player.play();}else if(player.getPlayWhenReady())player.pause();else player.play();updateRadioToggle();}});add(radioPanel,radioToggle);radioPanel.setVisibility(View.GONE);playerBox.addView(radioPanel,new LinearLayout.LayoutParams(-1,-2));
         LinearLayout controls=scrollingRow(playerBox);playerControls=(View)controls.getParent();
@@ -301,6 +298,7 @@ public class MainActivity extends Activity {
         boolean audio=radio();if(video==null||radioPanel==null)return;
         video.setVisibility(audio?View.GONE:View.VISIBLE);radioPanel.setVisibility(audio&&!pipMode?View.VISIBLE:View.GONE);
         for(View action:videoActions)action.setVisibility(audio?View.GONE:View.VISIBLE);
+        fullAction.setText(fullscreen?"Sair da tela cheia":"Tela cheia");
         if(vodLandscape){fullAction.setVisibility(View.GONE);if(pipAction!=null)pipAction.setVisibility(View.GONE);}
         boolean vod=vodEntry(current)||qaMode&&!audio;
         previousAction.setVisibility(!vod&&current!=null&&LibraryCore.live(current)&&!RecentCore.channels(entries,current,System.currentTimeMillis()).isEmpty()?View.VISIBLE:View.GONE);
@@ -319,9 +317,9 @@ public class MainActivity extends Activity {
     }
     private void arrangeWorkspace(){
         if(workspace==null)return;
-        boolean exclusive=fullscreen||pipMode,live=liveWorkspace(),active=player!=null;
-        boolean hasChannels=!index().groups("TV ao vivo").isEmpty();
-        boolean split=(isTv||mobileLandscape())&&live&&(active||hasChannels)&&!exclusive;
+        boolean active=player!=null,exclusive=active&&(fullscreen||pipMode),live=liveWorkspace();
+        // The catalog owns the entire workspace until a user actually starts a source.
+        boolean split=active&&(isTv||mobileLandscape())&&live&&!exclusive;
         workspace.setOrientation(split?LinearLayout.HORIZONTAL:LinearLayout.VERTICAL);
         playerBox.setLayoutParams(exclusive?new LinearLayout.LayoutParams(-1,0,1):split?new LinearLayout.LayoutParams(0,-1,2.25f):new LinearLayout.LayoutParams(-1,-2));
         LinearLayout.LayoutParams pane=split?new LinearLayout.LayoutParams(0,-1,1):new LinearLayout.LayoutParams(-1,0,1);if(split)pane.leftMargin=px(12);libraryPane.setLayoutParams(pane);
@@ -330,8 +328,7 @@ public class MainActivity extends Activity {
         navScroll.setVisibility(exclusive?View.GONE:View.VISIBLE);
         primaryNav.setVisibility(exclusive?View.GONE:View.VISIBLE);
         updateProfileLabel();status.setVisibility(!exclusive&&status.length()>0?View.VISIBLE:View.GONE);
-        playerBox.setVisibility(active||live&&hasChannels?View.VISIBLE:View.GONE);title.setVisibility(active&&!pipMode?View.VISIBLE:View.GONE);
-        idleCard.setVisibility(!active&&live&&hasChannels?View.VISIBLE:View.GONE);
+        playerBox.setVisibility(active?View.VISIBLE:View.GONE);title.setVisibility(active&&!pipMode?View.VISIBLE:View.GONE);
         updateVodControls();
         playerStatus.setVisibility(active&&fullscreen&&!pipMode&&playerStatus.length()>0?View.VISIBLE:View.GONE);
         if(active)configurePlaybackUi();else{video.setVisibility(View.GONE);radioPanel.setVisibility(View.GONE);}
@@ -357,7 +354,6 @@ public class MainActivity extends Activity {
         int h=getResources().getConfiguration().screenHeightDp,w=getResources().getConfiguration().screenWidthDp;
         int size=(isTv||mobileLandscape())&&liveWorkspace()?Math.max(90,Math.min((int)(h*.46),(int)(w*.64*9/16))):Math.max(88,Math.min(isTv?280:200,Math.min(h/4,w*9/16)));
         video.getLayoutParams().height=px(size);video.requestLayout();
-        if(idleCard!=null){idleCard.getLayoutParams().height=px(isTv?size:Math.min(size,82));idleCard.requestLayout();}
     }
     private void toggleFullscreen(){
         if(player==null||pipMode||radio()||vodLandscape)return;
@@ -817,6 +813,8 @@ public class MainActivity extends Activity {
         }catch(Exception e){message("Não foi possível salvar a mesclagem; a biblioteca anterior foi preservada.");}
     }
     private void select(String target){
+        // Selecting a category is returning to the catalog, not a request to keep playing.
+        if(player!=null){stop(false);message("");}
         filter=target;selectedSeries=null;selectedSeason=0;selectedTitle=null;catalogGroup=null;visibleLimit=80;requestedCatalogFocus=null;titleParentLimit=80;seriesParentLimit=80;search.setText("");handler.removeCallbacks(refreshCatalog);search.clearFocus();render();libraryScroll.scrollTo(0,0);if(isTv)focusPrimary();
     }
     private void focusPrimary(){
@@ -830,11 +828,13 @@ public class MainActivity extends Activity {
     private void openEntry(LibraryCore.Entry e){
         if(!entries.contains(e))return;
         if(vodEntry(e)){
+            if(player!=null){stop(false);message("");}
             if(selectedTitle==null)titleParentLimit=visibleLimit;selectedTitle=e;visibleLimit=80;requestedCatalogFocus="detail:watch";libraryScroll.scrollTo(0,0);render();
         }else choose(e);
     }
     private void openSeries(SeriesCore.Key key){
         if(index().series(key)==null)return;
+        if(player!=null){stop(false);message("");}
         boolean same="Séries".equals(filter);
         if(selectedSeries==null)seriesParentLimit=selectedTitle==null?visibleLimit:titleParentLimit;
         filter="Séries";selectedSeries=key;selectedSeason=0;selectedTitle=null;visibleLimit=80;requestedCatalogFocus="series:watch";
@@ -1412,7 +1412,7 @@ public class MainActivity extends Activity {
     }
     private void createPlayer(boolean allowHttp,boolean qa){
         allowHttpForCurrent=allowHttp;qaMode=qa;
-        DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setUserAgent("UltraTV-Android/0.87")
+        DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setUserAgent("UltraTV-Android/0.88")
             .setAllowCrossProtocolRedirects(false).setConnectTimeoutMs(10000).setReadTimeoutMs(15000);
         DefaultDataSource.Factory regular=new DefaultDataSource.Factory(this,http);
         ResolvingDataSource.Factory secure=new ResolvingDataSource.Factory(regular,spec->{
@@ -1637,6 +1637,11 @@ public class MainActivity extends Activity {
     @Override public boolean dispatchKeyEvent(KeyEvent event){return handleTvMediaKey(event)||super.dispatchKeyEvent(event);}
     boolean qaPlayWhenReady(){return player!=null&&player.getPlayWhenReady();}
     boolean qaPlayerPresent(){return player!=null;}
+    boolean qaPlaybackAreaVisible(){return playerBox!=null&&playerBox.isShown();}
+    boolean qaCatalogOnly(){return player==null&&!qaPlaybackAreaVisible()&&playerBox.getVisibility()==View.GONE&&libraryPane.isShown()&&workspace.getOrientation()==LinearLayout.VERTICAL&&libraryPane.getLayoutParams().width==ViewGroup.LayoutParams.MATCH_PARENT;}
+    boolean qaFullCatalogWidth(){return qaCatalogOnly()&&workspace.getWidth()>0&&libraryPane.getWidth()==workspace.getWidth();}
+    boolean qaCinemaMode(){return fullscreen&&player!=null;}
+
     @Override public void onBackPressed(){if(vodLandscape||qaTvCinema||isTv&&fullscreen&&!qaMode&&vodEntry(current)){stop(true);return;}if(fullscreen){toggleFullscreen();return;}if(player!=null){stop(true);return;}if(selectedTitle!=null||selectedSeries!=null){backCatalog();return;}if(!"TV ao vivo".equals(filter)){select("TV ao vivo");focusPrimary();return;}super.onBackPressed();}
     @Override protected void onDestroy(){clearBackupPass();clearSync();handler.removeCallbacksAndMessages(null);stop(false);worker.shutdownNow();artworkWorker.shutdownNow();artworkPending=null;super.onDestroy();}
 }
