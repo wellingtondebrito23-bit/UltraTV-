@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Capture the original compiled APK on a clean Android emulator. No external media is requested."""
 import pathlib,re,subprocess,time,xml.etree.ElementTree as ET
-P="br.com.ultratv.nativeapp.qa082"
+P="br.com.ultratv.nativeapp.qa083"
 OUT=pathlib.Path("build/mobile-preview")
 OUT.mkdir(parents=True,exist_ok=True)
 def adb(*args, binary=False, timeout=35):
@@ -10,7 +10,7 @@ def nodes():
     adb("shell","uiautomator","dump","/sdcard/ultratv-preview.xml")
     raw=adb("shell","cat","/sdcard/ultratv-preview.xml")
     return list(ET.fromstring(raw[raw.index("<?xml"):]).iter("node"))
-def tap(label, prefix=False, scroll=False):
+def tap(label, prefix=False, scroll=False, nav=False):
     for attempt in range(5):
         for e in nodes():
             t=e.attrib.get("text","")
@@ -19,8 +19,10 @@ def tap(label, prefix=False, scroll=False):
                 if len(loc)==4 and loc[2]>loc[0] and loc[3]>loc[1]:
                     adb("shell","input","tap",str((loc[0]+loc[2])//2),str((loc[1]+loc[3])//2))
                     time.sleep(.7);print("TAP",label,flush=True);return
-        if scroll:
-            adb("shell","input","swipe","450","1250","450","430","400")
+        if nav:
+            adb("shell","input","swipe","280","105","55","105","500")
+        elif scroll:
+            adb("shell","input","swipe","160","540","160","180","400")
         time.sleep(.6)
     raise RuntimeError("Control not found: "+label)
 def shot(name):
@@ -44,10 +46,10 @@ assert abs(first[1]-second[1])<8 and (first[2]<=second[0] or second[2]<=first[0]
 print("PASS responsive poster grid, Spring + Elephants Dream",flush=True)
 tap("Spring");shot("03-detalhe-filme")
 adb("shell","input","keyevent","4");time.sleep(.5)
-tap("Séries");shot("04-series")
+tap("Séries");shot("04-series");assert any(e.attrib.get("text","").startswith("Caminandes") and "1 temp. · 2 ep." in e.attrib.get("text","") for e in nodes()),"series compact label";print("PASS compact series metadata",flush=True)
 tap("Caminandes",prefix=True);shot("05-episodios")
 adb("shell","input","keyevent","4");time.sleep(.4)
-tap("Desenhos");shot("06-desenhos");tap("Big Buck Bunny");shot("07-detalhe-desenho");adb("shell","input","keyevent","4");time.sleep(.4)
+tap("Desenhos",nav=True);shot("06-desenhos");tap("Big Buck Bunny");shot("07-detalhe-desenho");adb("shell","input","keyevent","4");time.sleep(.4)
 tap("Configurações");tap("Testes do aparelho",scroll=True);tap("MP4 local")
 # The built-in QA media is synthetic and is not an external film.
 try:
@@ -56,6 +58,10 @@ except Exception as e:
     print("Fullscreen action not in dump:",e,flush=True)
 adb("shell","cmd","window","user-rotation","lock","1")
 time.sleep(1.4)
+try:
+    tap("Got it")
+except Exception:
+    pass
 shot("08-player-paisagem-qa")
 # Player surface can render after layout and decoder startup.
 time.sleep(.8);shot("09-player-paisagem-qa")
