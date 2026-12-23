@@ -345,6 +345,27 @@ public class PlaybackTest {
             });
         }
     }
+    private int countButtons(android.view.View v,String label){
+        int n=v instanceof android.widget.Button&&label.contentEquals(((android.widget.Button)v).getText())?1:0;
+        if(v instanceof android.view.ViewGroup){android.view.ViewGroup g=(android.view.ViewGroup)v;for(int i=0;i<g.getChildCount();i++)n+=countButtons(g.getChildAt(i),label);}
+        return n;
+    }
+    @Test public void duplicateChannelsGroupedWithoutDeletingSources() throws Exception{
+        android.content.Context ctx=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getTargetContext();
+        SecureLibrary store=new SecureLibrary(ctx);java.util.List<LibraryCore.Entry> before=store.read();
+        LibraryCore.Entry a=new LibraryCore.Entry("Canal QA Agrupado","https://example.test/a","QA","TV ao vivo","hls","qa-group","qa-id");
+        LibraryCore.Entry b=new LibraryCore.Entry("Canal QA Agrupado","https://example.test/b","QA","TV ao vivo","hls","qa-group","qa-id");b.favorite=true;
+        try{store.write(java.util.Arrays.asList(a,b));
+            try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+                scenario.onActivity(activity->{android.view.View root=activity.getWindow().getDecorView();assertEquals(1,countButtons(root,"▶ Canal QA Agrupado"));assertTrue(containsText(root,"2 fontes disponíveis"));assertTrue(containsText(root,"1 canal"));button(root,"▶ Canal QA Agrupado").performClick();});
+                android.app.UiAutomation automation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getUiAutomation();
+                boolean shown=false;long limit=SystemClock.elapsedRealtime()+5000;
+                while(!shown&&SystemClock.elapsedRealtime()<limit){android.view.accessibility.AccessibilityNodeInfo node=automation.getRootInActiveWindow();if(node!=null){shown=!node.findAccessibilityNodeInfosByText("Fonte 1").isEmpty()&&!node.findAccessibilityNodeInfosByText("Fonte 2").isEmpty();node.recycle();}if(!shown)SystemClock.sleep(100);}
+                assertTrue("Duas fontes devem continuar selecionáveis",shown);automation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK);
+            }
+            assertEquals(2,store.read().size());assertTrue(store.read().get(1).favorite);
+        }finally{store.write(before);}
+    }
     @Test public void consolidatedPlayerOptions(){
         try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
             scenario.onActivity(a->{a.startQa(0);android.view.View root=a.getWindow().getDecorView();assertNotNull(button(root,"Ajustes do player"));assertNull(button(root,"Ultra Audio"));assertNull(button(root,"Ultra Network"));assertNull(button(root,"−10 s"));button(root,"Ajustes do player").performClick();});
