@@ -33,11 +33,12 @@ public class PlaybackTest {
         try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
             scenario.onActivity(a->{
                 android.view.View root=a.getWindow().getDecorView();
-                android.widget.Button home=button(root,"Início"),films=button(root,"Filmes"),series=button(root,"Séries"),list=button(root,"Minha lista"),settings=button(root,"Configurações");
+                android.widget.Button home=button(root,"TV ao vivo"),films=button(root,"Filmes"),series=button(root,"Séries"),list=button(root,"Minha lista"),settings=button(root,"Configurações");
                 assertNotNull(home);assertNotNull(films);assertNotNull(series);assertNotNull(list);assertNotNull(settings);
                 assertTrue(home.isSelected());films.performClick();assertTrue(films.isSelected());assertFalse(home.isSelected());
                 series.performClick();assertTrue(series.isSelected());list.performClick();assertTrue(list.isSelected());
-                home.performClick();assertTrue(home.isSelected());assertNotNull(button(root,"Adicionar fontes"));
+                home.performClick();assertTrue(home.isSelected());assertNotNull(button(root,"Carregar lista oficial • Brasil"));assertNull(button(root,"Início"));
+                android.widget.LinearLayout nav=(android.widget.LinearLayout)home.getParent();String[] ordered={"TV ao vivo","Filmes","Séries","Esportes","Desenhos","Animes"};for(int i=0;i<ordered.length;i++)assertEquals(ordered[i],((android.widget.Button)nav.getChildAt(i)).getText().toString());
             });
         }
     }
@@ -45,7 +46,7 @@ public class PlaybackTest {
         try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
             scenario.onActivity(a->{
                 android.view.View root=a.getWindow().getDecorView();
-                android.widget.Button home=button(root,"Início"),live=button(root,"TV ao vivo");
+                android.widget.Button home=button(root,"TV ao vivo"),live=button(root,"TV ao vivo");
                 assertNotNull(home);assertNotNull(live);
                 assertEquals(android.widget.LinearLayout.HORIZONTAL,((android.widget.LinearLayout)home.getParent()).getOrientation());
                 live.performClick();assertTrue(live.isSelected());
@@ -80,7 +81,7 @@ public class PlaybackTest {
         try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
             scenario.onActivity(a->{
                 android.view.View root=a.getWindow().getDecorView();
-                android.widget.Button home=button(root,"Início");
+                android.widget.Button home=button(root,"TV ao vivo");
                 assertNotNull(home);home.performClick();
                 a.startQa(0);
                 android.widget.Button full=button(root,"Tela cheia");
@@ -149,7 +150,7 @@ public class PlaybackTest {
                 }catch(Exception ex){System.out.println("Captura QA indisponível.");}
 
                 scenario.onActivity(a->{android.view.View root=a.getWindow().getDecorView();button(root,"Favoritos primeiro").performClick();assertNotNull(button(root,"Ordem A–Z"));
-                    button(root,"Início").performClick();assertNotNull(button(root,"Agenda ao vivo"));button(root,"Agenda ao vivo").performClick();
+                    button(root,"Agenda").performClick();
                     assertTrue(containsText(root,"Programa Sintético Agora"));assertNotNull(button(root,"Abrir canal"));
                 });
             }
@@ -179,7 +180,7 @@ public class PlaybackTest {
             AtomicBoolean playing=new AtomicBoolean(false),hidden=new AtomicBoolean(false);
             deadline=SystemClock.elapsedRealtime()+8000;
             while(SystemClock.elapsedRealtime()<deadline&&!(playing.get()&&hidden.get())){
-                scenario.onActivity(a->{playing.set(a.isInPictureInPictureMode()&&a.qaPosition()!=position.get()&&a.qaPosition()>=0);hidden.set(a.isInPictureInPictureMode()&&!button(a.getWindow().getDecorView(),"Início").isShown());});SystemClock.sleep(100);
+                scenario.onActivity(a->{playing.set(a.isInPictureInPictureMode()&&a.qaPosition()!=position.get()&&a.qaPosition()>=0);hidden.set(a.isInPictureInPictureMode()&&!button(a.getWindow().getDecorView(),"TV ao vivo").isShown());});SystemClock.sleep(100);
             }
             assertTrue("Reprodução parou em PiP",playing.get());assertTrue("Navegação permaneceu visível em PiP",hidden.get());
             System.out.println("PIP_ENTRY_AND_PLAYBACK_PASS");
@@ -220,7 +221,7 @@ public class PlaybackTest {
                 assertFalse(button(root,"Tela cheia").isShown());assertFalse(button(root,"Próximo episódio").isShown());
                 android.widget.Button pause=button(root,"Pausar");assertNotNull(pause);assertTrue(pause.isShown());pause.performClick();assertNotNull(button(root,"Reproduzir"));
                 button(root,"Reproduzir").performClick();assertNotNull(button(root,"Pausar"));
-                button(root,"Parar").performClick();assertTrue(button(root,"Início").isShown());
+                button(root,"Parar").performClick();assertTrue(button(root,"TV ao vivo").isShown());
             });
         }
     }

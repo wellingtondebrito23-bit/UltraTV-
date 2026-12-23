@@ -4,8 +4,8 @@ import subprocess
 import time
 import xml.etree.ElementTree as ET
 
-PACKAGE = "br.com.ultratv.nativeapp.qa079"
-PRIMARY = ("Início", "TV ao vivo", "Filmes", "Séries", "Minha lista")
+PACKAGE = "br.com.ultratv.nativeapp.qa080"
+PRIMARY = ("TV ao vivo", "Filmes", "Séries", "Esportes", "Desenhos", "Animes")
 
 def adb(*args):
     return subprocess.check_output(["adb", *args], text=True, timeout=30)
@@ -25,8 +25,8 @@ def expect(focused, selected=None, timeout=30):
     while time.monotonic() < deadline:
         try:
             seen = nav_state(nodes())
-            if all(name in seen for name in PRIMARY) and seen[focused].get("focused")=="true":
-                if selected is None or seen[selected].get("selected")=="true":
+            if focused in seen and seen[focused].get("focused")=="true":
+                if selected is None or (selected in seen and seen[selected].get("selected")=="true"):
                     print("PASS:", focused, "selecionado:", selected or "(sem exigência)", flush=True)
                     return
         except (ValueError, ET.ParseError, subprocess.SubprocessError):
@@ -39,14 +39,14 @@ if __name__=="__main__":
     assert "android.software.leanback" in features, "A imagem executada não é Android TV"
     adb("shell","am","force-stop",PACKAGE)
     adb("shell","am","start","-W","-n",PACKAGE+"/br.com.ultratv.nativeapp.MainActivity")
-    expect("Início","Início")
-    for target in ("TV ao vivo","Filmes","Séries","Minha lista"):
+    expect("TV ao vivo","TV ao vivo")
+    for target in ("Filmes","Séries","Esportes","Desenhos","Animes"):
         adb("shell","input","keyevent","KEYCODE_DPAD_RIGHT")
         expect(target)
     adb("shell","input","keyevent","KEYCODE_DPAD_CENTER")
-    expect("Minha lista","Minha lista")
+    expect("Animes","Animes")
     adb("shell","input","keyevent","KEYCODE_DPAD_LEFT")
-    expect("Séries","Minha lista")
+    expect("Desenhos","Animes")
     adb("shell","input","keyevent","KEYCODE_DPAD_CENTER")
-    expect("Séries","Séries")
+    expect("Desenhos","Desenhos")
     print("PASS: controle direcional e abas reais na imagem Android TV")

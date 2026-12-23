@@ -8,6 +8,7 @@ import java.util.regex.*;
 /** Pure Java rules; no Android dependency and no external network. */
 public final class LibraryCore {
     private LibraryCore() {}
+    public static final String OFFICIAL_BR="https://www.m3u.cl/lista/BR.m3u";
     public static final int MAX_BYTES = 10_000_000, MAX_ITEMS = 10_000;
     public static final class Entry {
         public final String name, url, group, category, format, batch;
@@ -45,10 +46,11 @@ public final class LibraryCore {
     }
     public static String category(String group, String name) {
         String s=normalize(group), n=normalize(name);
+        if(s.matches(".*(anime|anim[eé]s|otaku).*") || n.matches(".*\\banime[s]?\\b.*")) return "Animes";
         if(s.matches(".*(serie|series|episodio|temporada).*") || n.matches(".*\\b[sStT]\\d{1,3}\\s*[eE]\\d{1,4}\\b.*")) return "Séries";
         if(s.matches(".*(filme|movie|cinema|vod).*")) return "Filmes";
         if(s.matches(".*(esport|sport).*")) return "Esportes";
-        if(s.matches(".*(infantil|kids|desenho).*")) return "Infantil";
+        if(s.matches(".*(infantil|kids|desenho|cartoon|animacion|animacao).*")) return "Infantil";
         if(s.matches(".*(radio|musica).*")) return "Rádios";
         if(s.matches(".*(canal|tv|live).*")) return "TV ao vivo";
         return "A revisar";
@@ -98,6 +100,22 @@ public final class LibraryCore {
         if(result.isEmpty())throw new IllegalArgumentException("Nenhuma fonte HTTP/HTTPS válida.");
         return result;
     }
+    public static List<Entry> officialBrazil(String text,String finalUrl){
+        List<Entry> parsed=parse(text,finalUrl),result=new ArrayList<>();
+        for(Entry e:parsed){
+            if(!permitted(e.url,false)||"Transmissão HLS".equals(e.name))continue;
+            String category=e.category;
+            if(category.equals("A revisar"))category="TV ao vivo";
+            // "Música" in the country's TV playlist is not proof that a source is audio-only.
+            if(category.equals("Rádios")&&!normalize(e.group+" "+e.name).matches(".*(radio|\\bfm\\b).*"))category="TV ao vivo";
+            result.add(new Entry(e.name,e.url,e.group,category,e.format,"m3ucl-br",e.tvgId));
+        }
+        return result;
+    }
+    public static boolean officialProviderUrl(String raw){
+        try{URI u=new URI(raw);return permitted(raw,false)&&u.getFragment()==null&&(u.getPort()==-1||u.getPort()==443)&&
+            ("m3u.cl".equalsIgnoreCase(u.getHost())||"www.m3u.cl".equalsIgnoreCase(u.getHost()));}catch(Exception e){return false;}
+    }
     public static String truncate(String v,int max){return v.length()>max?v.substring(0,max):v;}
     public static final class Plan {
         public final List<Entry> fresh; public final int duplicates, http;
@@ -121,7 +139,7 @@ public final class LibraryCore {
         return out;
     }
     public static boolean live(Entry e){
-        return e.category.equals("TV ao vivo")||(!e.tvgId.isEmpty()&&(e.category.equals("Esportes")||e.category.equals("Infantil")));
+        return e.category.equals("TV ao vivo")||(!e.tvgId.isEmpty()&&(e.category.equals("Esportes")||e.category.equals("Infantil")||e.category.equals("Animes")));
     }
     public static List<Entry> organizeChannels(List<Entry> input,String group,boolean favoritesFirst){
         ArrayList<Entry> out=new ArrayList<>();
