@@ -576,6 +576,7 @@ public class PlaybackTest {
         final java.net.ServerSocket server;
         final Thread thread;
         final java.util.concurrent.atomic.AtomicInteger requests=new java.util.concurrent.atomic.AtomicInteger();
+        final java.util.Set<String> paths=java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<String,Boolean>());
         final byte[] data;
         LocalClip(android.content.Context ctx)throws Exception{
             try(java.io.InputStream in=ctx.getAssets().open("media/qa.mp4");java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){
@@ -587,7 +588,7 @@ public class PlaybackTest {
                     try(java.net.Socket sock=server.accept()){
                         sock.setSoTimeout(3000);
                         java.io.BufferedReader reader=new java.io.BufferedReader(new java.io.InputStreamReader(sock.getInputStream(),java.nio.charset.StandardCharsets.US_ASCII));
-                        String line=reader.readLine();if(line==null)continue;boolean head=line.startsWith("HEAD ");int first=0,last=data.length-1;boolean partial=false;
+                        String line=reader.readLine();if(line==null)continue;String[] request=line.split(" ");if(request.length>1)paths.add(request[1]);boolean head=line.startsWith("HEAD ");int first=0,last=data.length-1;boolean partial=false;
                         for(int k=0;k<80;k++){
                             line=reader.readLine();if(line==null||line.isEmpty())break;
                             if(line.toLowerCase(java.util.Locale.ROOT).startsWith("range: bytes=")){
@@ -741,6 +742,58 @@ public class PlaybackTest {
             try{BulkCatalog.install(ctx,profile,new java.io.ByteArrayInputStream(new byte[]{1,2,3}));fail("Arquivo inválido aceito");}catch(java.io.IOException expected){}
             assertEquals(2,BulkCatalog.suggestions(ctx,profile).size());assertEquals(1,BulkCatalog.search(ctx,profile,"Filmes","",0,1).size());
         } finally {BulkCatalog.remove(ctx,profile);tmp.delete();}
+    }
+
+    @Test public void bulkContinuationBeyondPreloadAndSeasonBoundaries() throws Exception {
+        android.content.Context ctx=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getTargetContext();
+        String profile=ProfileCore.OWNER;SecureLibrary store=new SecureLibrary(ctx);java.util.List<LibraryCore.Entry> before=store.read();
+        assertFalse("Fixture exige catálogo QA isolado",BulkCatalog.available(ctx,profile));
+        java.io.File tmp=java.io.File.createTempFile("catalog-next-", ".sqlite",ctx.getCacheDir());
+        try(LocalClip clip=new LocalClip(ctx)){
+            try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(tmp,null)){
+                db.execSQL("PRAGMA user_version=1");db.execSQL("CREATE TABLE titles(id INTEGER PRIMARY KEY,category TEXT,group_name TEXT,title TEXT,sort_key TEXT,episode_count INT,season_count INT)");
+                db.execSQL("CREATE TABLE items(id INTEGER PRIMARY KEY,title_id INT,name TEXT,season INT,episode INT,url TEXT)");
+                db.execSQL("CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT)");db.execSQL("INSERT INTO meta VALUES('format','UltraCine-catalog-v1')");
+                db.execSQL("INSERT INTO titles VALUES(1,'Doramas','QA','Dorama Continuidade','dorama continuidade',9,2),(2,'Séries','QA','Série Lacuna','serie lacuna',3,2),(3,'Animes','QA','Anime Ambíguo','anime ambiguo',3,1)");
+                int id=1;
+                for(int e=1;e<=8;e++)db.execSQL("INSERT INTO items VALUES(?,?,?,?,?,?)",new Object[]{id++,1,"Dorama Continuidade",1,e,clip.url(String.format(java.util.Locale.ROOT,"e%02d",e))});
+                db.execSQL("INSERT INTO items VALUES(?,?,?,?,?,?)",new Object[]{id++,1,"Dorama Continuidade",2,1,clip.url("s02e01")});
+                db.execSQL("INSERT INTO items VALUES(?,?,?,?,?,?)",new Object[]{id++,2,"Série Lacuna",1,1,clip.url("gap1")});
+                db.execSQL("INSERT INTO items VALUES(?,?,?,?,?,?)",new Object[]{id++,2,"Série Lacuna",1,3,clip.url("gap3")});
+                db.execSQL("INSERT INTO items VALUES(?,?,?,?,?,?)",new Object[]{id++,2,"Série Lacuna",2,1,clip.url("gapnextseason")});
+                db.execSQL("INSERT INTO items VALUES(?,?,?,?,?,?)",new Object[]{id++,3,"Anime Ambíguo",1,1,clip.url("amb1")});
+                db.execSQL("INSERT INTO items VALUES(?,?,?,?,?,?)",new Object[]{id++,3,"Anime Ambíguo",1,2,clip.url("amb2a")});
+                db.execSQL("INSERT INTO items VALUES(?,?,?,?,?,?)",new Object[]{id++,3,"Anime Ambíguo",1,2,clip.url("amb2b")});
+            }
+            java.io.ByteArrayOutputStream raw=new java.io.ByteArrayOutputStream();
+            try(java.util.zip.ZipOutputStream zip=new java.util.zip.ZipOutputStream(raw);java.io.FileInputStream in=new java.io.FileInputStream(tmp)){
+                zip.putNextEntry(new java.util.zip.ZipEntry("catalog.sqlite"));byte[] bytes=new byte[8192];int n;while((n=in.read(bytes))!=-1)zip.write(bytes,0,n);zip.closeEntry();
+            }
+            BulkCatalog.install(ctx,profile,new java.io.ByteArrayInputStream(raw.toByteArray()));
+            BulkCatalog.Title title=BulkCatalog.search(ctx,profile,"Doramas","",0,1).get(0);
+            java.util.List<BulkCatalog.Item> episodes=BulkCatalog.items(ctx,profile,title.id,1,0,36);
+            LibraryCore.Entry seventh=episodes.get(6).entry(title),eighth=episodes.get(7).entry(title);
+            assertEquals(clip.url("e08"),BulkCatalog.nextEpisode(ctx,profile,seventh).url);
+            assertEquals(clip.url("s02e01"),BulkCatalog.nextEpisode(ctx,profile,eighth).url);
+            assertNull(BulkCatalog.nextEpisode(ctx,profile,BulkCatalog.items(ctx,profile,title.id,2,0,1).get(0).entry(title)));
+            assertNull(BulkCatalog.nextEpisode(ctx,profile+"-other",seventh));
+            assertNull(BulkCatalog.nextEpisode(ctx,profile,new LibraryCore.Entry(seventh.name,seventh.url,seventh.group,seventh.category,seventh.format,"other")));
+            BulkCatalog.Title gap=BulkCatalog.search(ctx,profile,"Séries","",0,1).get(0);
+            assertNull(BulkCatalog.nextEpisode(ctx,profile,BulkCatalog.items(ctx,profile,gap.id,1,0,1).get(0).entry(gap)));
+            BulkCatalog.Title amb=BulkCatalog.search(ctx,profile,"Animes","",0,1).get(0);
+            assertNull(BulkCatalog.nextEpisode(ctx,profile,BulkCatalog.items(ctx,profile,amb.id,1,0,1).get(0).entry(amb)));
+            assertEquals(0,clip.requests.get());seventh.favorite=true;store.write(java.util.Collections.singletonList(seventh));
+            try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+                scenario.onActivity(a->{android.view.View root=a.getWindow().getDecorView();button(root,"Favoritos").performClick();android.widget.Button episode=button(root,seventh.name);assertNotNull(episode);episode.performClick();assertTrue(a.qaCatalogOnly());assertNotNull(button(root,"Todas as temporadas e episódios"));button(root,"Assistir").performClick();});
+                assertEquals(0,clip.requests.get());clickActiveDialog("Reproduzir HTTP");awaitLocalFrame(scenario);
+                AtomicBoolean ready=new AtomicBoolean(false);long end=SystemClock.elapsedRealtime()+6000;
+                while(SystemClock.elapsedRealtime()<end&&!ready.get()){scenario.onActivity(a->{android.widget.Button next=button(a.getWindow().getDecorView(),"Próximo episódio");ready.set(next!=null&&next.getVisibility()==android.view.View.VISIBLE);});if(!ready.get())SystemClock.sleep(100);}
+                assertTrue("Próximo indexado não ficou disponível",ready.get());assertEquals("Não deve pré-carregar outras fontes na biblioteca",1,store.read().size());
+                scenario.onActivity(a->button(a.getWindow().getDecorView(),"Próximo episódio").performClick());
+                assertFalse("A próxima fonte HTTP não pode abrir sem autorização",clip.paths.contains("/e08.mp4"));clickActiveDialog("Reproduzir HTTP");awaitLocalFrame(scenario);
+                assertTrue(clip.paths.contains("/e08.mp4"));assertEquals(2,store.read().size());assertTrue(store.read().get(0).favorite);
+            }
+        }finally{BulkCatalog.remove(ctx,profile);store.write(before);tmp.delete();}
     }
     @Test public void decodeMp4(){decodeAndAdvance(0);}
     @Test public void decodeHls(){decodeAndAdvance(1);}

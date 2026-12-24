@@ -1,4 +1,11 @@
-# UltraCine Android / Android TV 0.95-alpha
+# UltraCine Android / Android TV 0.96-alpha
+
+## Revisão 0.96 — continuidade de episódios
+- O player consulta o catálogo local em segundo plano pela fonte exata e classificação; não depende de cinco episódios pré-materializados. Só salva a próxima fonte na biblioteca quando selecionada e mantém histórico/favoritos.
+- Avança de episódio N para N+1 na mesma temporada; ao fim da numeração, aceita somente a temporada seguinte com episódio 1 único. Não pula lacunas ou ambiguidades. A confirmação individual de HTTP é mantida.
+- A tela de detalhes abre todas as temporadas e episódios do título importado, inclusive além da biblioteca de reprodução. Catálogo e consultas permanecem locais.
+- Teste instrumentado adicional com mídia sintética loopback, sem endereços privados: episódio 7→8, próxima temporada, rejeição de lacuna/ambiguidade e confirmação HTTP.
+
 
 ## Revisão 0.95 — navegação sem duplicatas
 - Grupos internos do catálogo importado, filtro por grupo e busca dentro da seleção.

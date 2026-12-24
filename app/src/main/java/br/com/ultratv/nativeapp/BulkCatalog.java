@@ -26,9 +26,53 @@ public final class BulkCatalog {
         public String label(){return season>0?String.format(Locale.ROOT,"T%02d · E%02d",season,episode):name;}
         public LibraryCore.Entry entry(Title title){
             String safe=LibraryCore.source(url,null);if(safe==null||!CATEGORIES.contains(title.category))throw new IllegalArgumentException("Fonte inválida");
-            String display=season>0&&episode>0?LibraryCore.truncate(title.name+" "+String.format(Locale.ROOT,"S%02dE%02d",season,episode),200):LibraryCore.truncate(name,200);
+            String suffix=season>0&&episode>0?" "+String.format(Locale.ROOT,"S%02dE%02d",season,episode):"";
+            String display=suffix.isEmpty()?LibraryCore.truncate(name,200):LibraryCore.truncate(title.name,200-suffix.length()).trim()+suffix;
             String batch="ucatalog-v1:"+title.category+":"+LibraryCore.truncate(LibraryCore.normalize(title.name),100);
             return new LibraryCore.Entry(display,safe,title.group,title.category,LibraryCore.format(safe),batch);
+        }
+    }
+    public static boolean imported(LibraryCore.Entry e){return e!=null&&e.batch!=null&&e.batch.startsWith("ucatalog-v1:");}
+    public static final class Located {
+        public final Title title;public final Item item;
+        Located(Title title,Item item){this.title=title;this.item=item;}
+    }
+    private static Located locate(SQLiteDatabase db,LibraryCore.Entry e){
+        if(!imported(e)||!SeriesCore.episodic(e.category)||e.url==null||e.group==null)return null;
+        String sql="SELECT t.id,t.category,t.group_name,t.title,t.episode_count,t.season_count,i.id,i.name,i.season,i.episode,i.url FROM titles t JOIN items i ON i.title_id=t.id WHERE t.category=? AND t.group_name=? AND i.url=? AND i.season>0 AND i.episode>0 LIMIT 2";
+        try(Cursor q=db.rawQuery(sql,new String[]{e.category,e.group,e.url})){
+            if(!q.moveToFirst())return null;
+            Title t=new Title(q.getLong(0),q.getString(1),q.getString(2),q.getString(3),q.getInt(4),q.getInt(5));
+            Item item=new Item(q.getLong(6),q.getString(7),q.getInt(8),q.getInt(9),q.getString(10));
+            if(q.moveToNext())return null;
+            LibraryCore.Entry proof=item.entry(t);
+            return proof.batch.equals(e.batch)&&proof.url.equals(e.url)?new Located(t,item):null;
+        }
+    }
+    public static Located locate(Context c,String profile,LibraryCore.Entry e){
+        if(!imported(e)||!available(c,profile))return null;
+        try(SQLiteDatabase db=open(c,profile)){return locate(db,e);}
+    }
+    private static Item numbered(SQLiteDatabase db,long title,int season,int episode){
+        try(Cursor q=db.rawQuery("SELECT id,name,season,episode,url FROM items WHERE title_id=? AND season=? AND episode=? LIMIT 2",new String[]{Long.toString(title),Integer.toString(season),Integer.toString(episode)})){
+            if(!q.moveToFirst())return null;
+            Item item=new Item(q.getLong(0),q.getString(1),q.getInt(2),q.getInt(3),q.getString(4));return q.moveToNext()?null:item;
+        }
+    }
+    /** Exact local-source identity; never guesses by title, jumps gaps, or mixes catalogs. */
+    public static LibraryCore.Entry nextEpisode(Context c,String profile,LibraryCore.Entry current){
+        if(!imported(current)||!available(c,profile))return null;
+        try(SQLiteDatabase db=open(c,profile)){
+            Located found=locate(db,current);if(found==null)return null;
+            Item from=found.item;long title=found.title.id;
+            if(from.season>999||from.episode>9999)return null;
+            Item next=numbered(db,title,from.season,from.episode+1);
+            if(next!=null)return next.entry(found.title);
+            // A later numbered episode means a gap or ambiguous duplicate: stop safely.
+            long later=number(db,"SELECT COUNT(*) FROM items WHERE title_id=? AND season=? AND episode>?",new String[]{Long.toString(title),Integer.toString(from.season),Integer.toString(from.episode)});
+            if(later>0||from.season==999)return null;
+            next=numbered(db,title,from.season+1,1);
+            return next==null?null:next.entry(found.title);
         }
     }
     public static final class Stats {
@@ -120,8 +164,6 @@ public final class BulkCatalog {
     }
     public static Item next(Context c,String profile,long title,Item item){
         if(item.season<=0||item.episode<=0)return null;
-        try(SQLiteDatabase db=open(c,profile);Cursor q=db.rawQuery("SELECT id,name,season,episode,url FROM items WHERE title_id=? AND season=? AND episode=? LIMIT 2",new String[]{Long.toString(title),Integer.toString(item.season),Integer.toString(item.episode+1)})){
-            if(!q.moveToFirst())return null;Item next=new Item(q.getLong(0),q.getString(1),q.getInt(2),q.getInt(3),q.getString(4));return q.moveToNext()?null:next;
-        }
+        try(SQLiteDatabase db=open(c,profile)){return numbered(db,title,item.season,item.episode+1);}
     }
 }
