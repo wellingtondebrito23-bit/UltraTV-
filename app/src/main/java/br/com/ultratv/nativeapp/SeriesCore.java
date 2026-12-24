@@ -21,7 +21,7 @@ public final class SeriesCore {
         public final LibraryCore.Entry entry;public final Key key;public final String title;public final int season,number;
         Episode(LibraryCore.Entry e,Key k,String t,int s,int n){entry=e;key=k;title=t;season=s;number=n;}
     }
-    public static boolean episodic(String category){return "Séries".equals(category)||"Doramas".equals(category);}
+    public static boolean episodic(String category){return "Séries".equals(category)||"Doramas".equals(category)||"Animes".equals(category)||"Infantil".equals(category);}
     public static Episode parse(LibraryCore.Entry e){
         if(e==null||!episodic(e.category)||LibraryCore.live(e)||e.batch==null||e.batch.isEmpty())return null;
         for(Pattern p:PATTERNS){Matcher m=p.matcher(e.name);if(m.find()){

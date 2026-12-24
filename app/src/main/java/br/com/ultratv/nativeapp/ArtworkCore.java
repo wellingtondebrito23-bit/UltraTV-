@@ -37,7 +37,7 @@ public final class ArtworkCore {
     public static boolean validKey(String key){return key!=null&&key.matches("[a-f0-9]{64}");}
     public static String series(SeriesCore.Key k){return "Séries".equals(k.category)?key("series-v1",k.batch,k.group,k.title):key("series-v2",k.category,k.batch,k.group,k.title);}
     public static String entry(LibraryCore.Entry e){
-        SeriesCore.Episode ep=SeriesCore.parse(e);if(ep!=null)return series(ep.key);
+        SeriesCore.Episode ep=SeriesCore.parse(e);if(ep!=null&&("Séries".equals(e.category)||"Doramas".equals(e.category)||e.batch.startsWith("ucatalog-v1:")))return series(ep.key);
         String source=LibraryCore.source(e.url,null);if(source==null)throw new IllegalArgumentException("Fonte inválida.");
         return key("source-v1",source);
     }

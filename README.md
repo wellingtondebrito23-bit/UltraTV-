@@ -1,4 +1,12 @@
-# UltraCine Android / Android TV 0.93-alpha
+# UltraCine Android / Android TV 0.94-alpha
+
+## Revisão 0.94 — catálogo local indexado
+- Importar catálogo UltraCine nas Configurações: arquivo privado `.ucatalog` com um banco SQLite validado, até 150 mil títulos e 600 mil fontes, separado da biblioteca cifrada de reprodução.
+- Navegação por categorias com 36 títulos por página, busca normalizada, temporadas e episódios. Apenas fontes escolhidas e até cinco episódios consecutivos são inseridos na biblioteca de reprodução (limite existente de 10 mil).
+- Catálogo isolado por perfil, sem backup/sincronização automática, não publicado nem incluído no APK. O arquivo de importação não é cifrado. Fontes HTTP continuam exigindo confirmação explícita.
+- Correção dos rótulos de episódios em Doramas, Animes e Desenhos; reorganização de episódios numerados e teste de importação, isolamento e rejeição de arquivo inválido.
+- Nenhuma transmissão externa é testada pela importação; somente fontes cujo uso o usuário tem autorização.
+
 Aplicativo nativo independente para Android 6+ (alvo 35), Google TV e Android TV, com player AndroidX Media3. A interface usa foco direcional, navegação por toque, tela cheia e launcher de TV. Não depende de uma WebView nem de uma conta de streaming própria. Nenhuma lista comercial ou conteúdo protegido de terceiros está incluído. O servidor web 0.64 permanece separado e não é modificado.
 
 ## Revisão 0.93 — painel cinematográfico

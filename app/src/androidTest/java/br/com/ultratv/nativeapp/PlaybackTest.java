@@ -711,6 +711,35 @@ public class PlaybackTest {
             scenario.onActivity(a->{assertTrue(button(a.getWindow().getDecorView(),"Tela cheia").performClick());assertTrue(a.qaChromeOverVideo());a.onBackPressed();if(a.qaPlayerPresent())a.onBackPressed();assertTrue(a.qaCatalogOnly());});
         }
     }
+
+    @Test public void bulkCatalogPrivateIndexedAndValidated() throws Exception {
+        android.content.Context ctx=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getTargetContext();
+        String profile="bulk-fixture-"+java.util.UUID.randomUUID();java.io.File tmp=java.io.File.createTempFile("catalog-test-", ".sqlite",ctx.getCacheDir());
+        try {
+            try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(tmp,null)){
+                db.execSQL("PRAGMA user_version=1");
+                db.execSQL("CREATE TABLE titles(id INTEGER PRIMARY KEY,category TEXT,group_name TEXT,title TEXT,sort_key TEXT,episode_count INT,season_count INT)");
+                db.execSQL("CREATE TABLE items(id INTEGER PRIMARY KEY,title_id INT,name TEXT,season INT,episode INT,url TEXT)");
+                db.execSQL("CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT)");
+                db.execSQL("INSERT INTO meta VALUES('format','UltraCine-catalog-v1')");
+                db.execSQL("INSERT INTO titles VALUES(1,'Doramas','Doramas QA','Dorama Á QA','dorama a qa',2,1),(2,'Filmes','Filmes QA','Filme QA','filme qa',1,0)");
+                db.execSQL("INSERT INTO items VALUES(1,1,'Dorama Á QA S01E01',1,1,'https://example.test/qa/1'),(2,1,'Dorama Á QA S01E02',1,2,'https://example.test/qa/2'),(3,2,'Filme QA',0,0,'https://example.test/qa/3')");
+            }
+            java.io.ByteArrayOutputStream raw=new java.io.ByteArrayOutputStream();
+            try(java.util.zip.ZipOutputStream zip=new java.util.zip.ZipOutputStream(raw);java.io.FileInputStream in=new java.io.FileInputStream(tmp)){
+                zip.putNextEntry(new java.util.zip.ZipEntry("catalog.sqlite"));byte[] bytes=new byte[8192];int n;while((n=in.read(bytes))!=-1)zip.write(bytes,0,n);zip.closeEntry();
+            }
+            BulkCatalog.Stats st=BulkCatalog.install(ctx,profile,new java.io.ByteArrayInputStream(raw.toByteArray()));
+            assertEquals(2,st.titles);assertEquals(3,st.items);assertTrue(BulkCatalog.available(ctx,profile));assertFalse(BulkCatalog.available(ctx,profile+"-other"));
+            assertEquals(0,BulkCatalog.search(ctx,profile,"Animes","",0,36).size());
+            java.util.List<BulkCatalog.Title> titles=BulkCatalog.search(ctx,profile,"Doramas","DORAMA A",0,36);assertEquals(1,titles.size());
+            BulkCatalog.Title title=titles.get(0);assertEquals(java.util.Arrays.asList(1),BulkCatalog.seasons(ctx,profile,title.id));
+            java.util.List<BulkCatalog.Item> items=BulkCatalog.items(ctx,profile,title.id,1,0,36);assertEquals(2,items.size());assertEquals(2,BulkCatalog.next(ctx,profile,title.id,items.get(0)).episode);
+            assertEquals("Doramas",items.get(0).entry(title).category);assertNull(BulkCatalog.next(ctx,profile,title.id,items.get(1)));
+            try{BulkCatalog.install(ctx,profile,new java.io.ByteArrayInputStream(new byte[]{1,2,3}));fail("Arquivo inválido aceito");}catch(java.io.IOException expected){}
+            assertEquals(2,BulkCatalog.suggestions(ctx,profile).size());assertEquals(1,BulkCatalog.search(ctx,profile,"Filmes","",0,1).size());
+        } finally {BulkCatalog.remove(ctx,profile);tmp.delete();}
+    }
     @Test public void decodeMp4(){decodeAndAdvance(0);}
     @Test public void decodeHls(){decodeAndAdvance(1);}
     @Test public void decodeDash(){decodeAndAdvance(2);}
