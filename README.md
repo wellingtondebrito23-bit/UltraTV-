@@ -1,5 +1,13 @@
-# UltraCine Android / Android TV 0.92-alpha
+# UltraCine Android / Android TV 0.93-alpha
 Aplicativo nativo independente para Android 6+ (alvo 35), Google TV e Android TV, com player AndroidX Media3. A interface usa foco direcional, navegação por toque, tela cheia e launcher de TV. Não depende de uma WebView nem de uma conta de streaming própria. Nenhuma lista comercial ou conteúdo protegido de terceiros está incluído. O servidor web 0.64 permanece separado e não é modificado.
+
+## Revisão 0.93 — painel cinematográfico
+- Início com destaque de título existente, ações explícitas de reprodução e detalhes, prateleiras horizontais e progresso real quando a duração é conhecida. Sem autoplay.
+- Cabeçalho translúcido com atalhos por ícone, contraste e foco, uma linha na TV e duas no celular; acabamento sem desfoque real para compatibilidade.
+- Categorias principais: Filmes, Séries, Desenhos, Animes, Doramas. Esportes, rádio e TV ficam ocultos também nas buscas, favoritos e histórico; registros antigos preservados inclusive no backup.
+- Doramas importados por rótulos explícitos, agrupados por temporada/episódio sem misturar séries. Codec nativo e backup aceitam Doramas; clientes anteriores exigem atualização para a nova categoria. Duração local, não sincronizada.
+- Ilustrações locais existentes ou capas do responsável; sem títulos fictícios ou lista particular pré-carregada.
+- APK QA separado (.qa093).
 
 ## Revisão 0.92 — UltraCine
 - Marca de interface UltraCine (nome provisório), preservando namespace, formatos do cofre e identidade visual.

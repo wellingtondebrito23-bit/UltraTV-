@@ -16,6 +16,7 @@ public final class LibraryCore {
         public boolean favorite;
         public long position;
         public long lastPlayed; // Local encrypted viewing history; not exported or synchronized.
+        public long lastDuration; // Last known real duration in milliseconds, local only.
         public Entry(String name, String url, String group, String category, String format, String batch) {
             this(name,url,group,category,format,batch,"");
         }
@@ -46,12 +47,13 @@ public final class LibraryCore {
     }
     public static String category(String group, String name) {
         String s=normalize(group), n=normalize(name);
+        if(s.matches(".*(esport|sport).*")&&!s.matches(".*(filme|movie|cinema).*")) return "Esportes";
+        if(s.matches(".*radio.*")||s.matches(".*musica.*")&&!s.matches(".*(filme|movie|cinema|serie).*")) return "Rádios";
+        if(s.matches(".*(dorama|[kctj][ -]?drama|drama coreano|drama asiatico).*")||n.matches(".*\\b(dorama|[kctj][ -]?drama)\\b.*")) return "Doramas";
         if(s.matches(".*(anime|anim[eé]s|otaku).*") || n.matches(".*\\banime[s]?\\b.*")) return "Animes";
+        if(s.matches(".*(infantil|kids|desenho|cartoon|animacion|animacao).*")) return "Infantil";
         if(s.matches(".*(serie|series|episodio|temporada).*") || n.matches(".*\\b[sStT]\\d{1,3}\\s*[eE]\\d{1,4}\\b.*")) return "Séries";
         if(s.matches(".*(filme|movie|cinema|vod).*")) return "Filmes";
-        if(s.matches(".*(esport|sport).*")) return "Esportes";
-        if(s.matches(".*(infantil|kids|desenho|cartoon|animacion|animacao).*")) return "Infantil";
-        if(s.matches(".*(radio|musica).*")) return "Rádios";
         if(s.matches(".*(canal|tv|live).*")) return "TV ao vivo";
         return "A revisar";
     }
@@ -105,7 +107,7 @@ public final class LibraryCore {
         for(Entry e:parsed){
             if(!permitted(e.url,false)||"Transmissão HLS".equals(e.name))continue;
             String category=e.category;
-            if(Arrays.asList("A revisar","Filmes","Séries").contains(category))category="TV ao vivo";
+            if(Arrays.asList("A revisar","Filmes","Séries","Doramas").contains(category))category="TV ao vivo";
             // "Música" in the country's TV playlist is not proof that a source is audio-only.
             if(category.equals("Rádios")&&!normalize(e.group+" "+e.name).matches(".*(radio|\\bfm\\b).*"))category="TV ao vivo";
             result.add(new Entry(e.name,e.url,e.group,category,e.format,"m3ucl-br",e.tvgId));

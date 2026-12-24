@@ -7,6 +7,8 @@ public class NativeSyncCodecTest {
     static void fails(Op r,String s)throws Exception{try{r.run();throw new AssertionError(s);}catch(Exception e){check(true,s);}}
     public static void main(String[] args)throws Exception{
         String code=NativeSyncCodec.newCode();LibraryCore.Entry e=new LibraryCore.Entry("QA","https://example.test/synthetic","Teste","Filmes","file","qa","qa-id");e.favorite=true;e.position=42000;
+        LibraryCore.Entry dorama=new LibraryCore.Entry("Dorama QA","https://example.test/dorama","Doramas","Doramas","file","qa");
+        check(NativeSyncCodec.unpack(NativeSyncCodec.pack(Collections.singletonList(dorama))).get(0).category.equals("Doramas"),"Categoria Doramas na sincronização");
         byte[] payload=NativeSyncCodec.pack(Collections.singletonList(e));
         try(NativeSyncCodec.Material m=NativeSyncCodec.material(code);NativeSyncCodec.Material second=NativeSyncCodec.material(code)){
             check(code.length()==43&&m.id.equals(second.id)&&m.token.equals(second.token)&&!m.id.equals(m.token),"Código aleatório e domínios de autenticação separados");

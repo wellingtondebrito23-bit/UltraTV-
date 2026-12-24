@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Capture the original compiled APK on a clean Android emulator. No external media is requested."""
 import pathlib,re,subprocess,time,xml.etree.ElementTree as ET
-P="br.com.ultratv.nativeapp.qa092"
+P="br.com.ultratv.nativeapp.qa093"
 OUT=pathlib.Path("build/mobile-preview")
 OUT.mkdir(parents=True,exist_ok=True)
 def adb(*args, binary=False, timeout=35):
@@ -34,7 +34,7 @@ adb("shell","pm","clear",P)
 adb("shell","cmd","window","user-rotation","lock","0")
 adb("shell","am","start","-W","-n",P+"/br.com.ultratv.nativeapp.MainActivity")
 time.sleep(2)
-assert not any(e.get("text") in ("TV ao vivo","Rádios") for e in nodes()),"Live/radio tabs must not exist"
+assert not any(e.get("text") in ("TV ao vivo","Rádios","Esportes") for e in nodes()),"Live/radio tabs must not exist"
 shot("01-inicio")
 tap("Favoritos");shot("01b-favoritos");tap("Início");tap("Filmes")
 shot("02-filmes")
@@ -52,7 +52,7 @@ tap("Séries");shot("04-series");assert any(e.attrib.get("text","").startswith("
 tap("Caminandes",prefix=True);shot("05-episodios")
 adb("shell","input","keyevent","4");time.sleep(.4)
 tap("Desenhos",nav=True);shot("06-desenhos");tap("Big Buck Bunny");shot("07-detalhe-desenho");adb("shell","input","keyevent","4");time.sleep(.4)
-tap("Configurações");shot("10-configuracoes");tap("Testes do aparelho",scroll=True);tap("MP4 local")
+tap("Doramas",nav=True);shot("07b-doramas");tap("Configurações");shot("10-configuracoes");tap("Testes do aparelho",scroll=True);tap("MP4 local")
 # The built-in QA media is synthetic and is not an external film.
 tap("Tela cheia")
 adb("shell","cmd","window","user-rotation","lock","1")

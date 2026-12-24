@@ -13,7 +13,7 @@ public final class NativeSyncCodec {
     private NativeSyncCodec(){}
     public static final int MAX_PLAIN=1024*1024;
     private static final byte[] MAGIC={'U','T','V','N',1};
-    private static final Set<String> CATS=new HashSet<>(Arrays.asList("TV ao vivo","Filmes","Séries","Esportes","Infantil","Animes","Rádios","A revisar"));
+    private static final Set<String> CATS=new HashSet<>(Arrays.asList("TV ao vivo","Filmes","Séries","Esportes","Infantil","Animes","Doramas","Rádios","A revisar"));
     private static final Set<String> FORMATS=new HashSet<>(Arrays.asList("auto","hls","dash","file"));
     public static String newCode(){
         byte[] raw=new byte[32];new SecureRandom().nextBytes(raw);

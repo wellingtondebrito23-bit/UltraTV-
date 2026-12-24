@@ -6,8 +6,8 @@ android {
         applicationId 'br.com.ultratv.nativeapp'
         minSdk 23
         targetSdk 35
-        versionCode 92
-        versionName '0.92-alpha'
+        versionCode 93
+        versionName '0.93-alpha'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
         manifestPlaceholders = [ultraLabel: 'UltraCine']
     }
@@ -17,9 +17,9 @@ android {
     }
     buildTypes {
         debug {
-            applicationIdSuffix '.qa092'
+            applicationIdSuffix '.qa093'
             versionNameSuffix '-qa'
-            manifestPlaceholders = [ultraLabel: 'UltraCine QA 0.92']
+            manifestPlaceholders = [ultraLabel: 'UltraCine QA 0.93']
         }
         release { minifyEnabled false }
     }

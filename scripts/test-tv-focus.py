@@ -4,8 +4,8 @@ import subprocess
 import time
 import xml.etree.ElementTree as ET
 
-PACKAGE = "br.com.ultratv.nativeapp.qa092"
-PRIMARY = ("Início", "Filmes", "Séries", "Esportes", "Desenhos", "Animes")
+PACKAGE = "br.com.ultratv.nativeapp.qa093"
+PRIMARY = ("Início", "Filmes", "Séries", "Desenhos", "Animes", "Doramas")
 
 def adb(*args):
     return subprocess.check_output(["adb", *args], text=True, timeout=30)
@@ -44,18 +44,18 @@ if __name__=="__main__":
     assert "Status: ok" in started,started
     print("PASS: launcher LEANBACK resolve e inicia o APK instalado",flush=True)
     expect("Início","Início")
-    for target in ("Filmes","Séries","Esportes","Desenhos","Animes"):
+    for target in ("Filmes","Séries","Desenhos","Animes","Doramas"):
         adb("shell","input","keyevent","KEYCODE_DPAD_RIGHT")
         expect(target)
     adb("shell","input","keyevent","KEYCODE_DPAD_CENTER")
-    expect("Animes","Animes")
+    expect("Doramas","Doramas")
     adb("shell","input","keyevent","KEYCODE_DPAD_LEFT")
-    expect("Desenhos","Animes")
+    expect("Animes","Doramas")
     adb("shell","input","keyevent","KEYCODE_DPAD_CENTER")
-    expect("Desenhos","Desenhos")
+    expect("Animes","Animes")
     adb("shell","input","keyevent","KEYCODE_BACK")
     expect("Início","Início")
-    assert not any(e.get("text") in ("TV ao vivo","Agenda","Rádios","Carregar lista oficial • Brasil") for e in nodes()),"Live/radio tools unexpectedly visible"
+    assert not any(e.get("text") in ("TV ao vivo","Agenda","Rádios","Esportes","Carregar lista oficial • Brasil") for e in nodes()),"Live/radio tools unexpectedly visible"
     print("PASS: catálogo inicia em Início, sem TV ao vivo ou rádio",flush=True)
     adb("shell","input","keyevent","KEYCODE_DPAD_RIGHT")
     expect("Filmes","Início")

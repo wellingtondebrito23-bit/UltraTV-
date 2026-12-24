@@ -13,7 +13,7 @@ public final class CatalogIndex {
     private final SeriesCore.Catalog series;
     public CatalogIndex(Collection<LibraryCore.Entry> active){
         rows=new ArrayList<>(active.size());List<LibraryCore.Entry> episodes=new ArrayList<>();
-        for(LibraryCore.Entry e:active){rows.add(new Indexed(e));if("Séries".equals(e.category))episodes.add(e);}
+        for(LibraryCore.Entry e:active){rows.add(new Indexed(e));if(SeriesCore.episodic(e.category))episodes.add(e);}
         alphabetical=new ArrayList<>(rows);
         Collections.sort(alphabetical,(a,b)->{int cmp=a.name.compareTo(b.name);if(cmp==0)cmp=a.group.compareTo(b.group);return cmp==0?a.entry.name.compareTo(b.entry.name):cmp;});
         series=SeriesCore.organize(episodes);for(SeriesCore.Series s:series.series)seriesByKey.put(s.key,s);

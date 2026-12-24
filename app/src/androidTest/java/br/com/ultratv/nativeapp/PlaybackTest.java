@@ -38,7 +38,7 @@ public class PlaybackTest {
                 assertNull(button(root,"TV ao vivo"));assertNull(button(root,"Agenda"));assertNull(button(root,"Carregar lista oficial • Brasil"));
                 series.performClick();assertTrue(series.isSelected());assertFalse(home.isSelected());list.performClick();assertTrue(list.isSelected());
                 a.onBackPressed();assertTrue(home.isSelected());
-                android.widget.LinearLayout nav=(android.widget.LinearLayout)home.getParent();String[] ordered={"Início","Filmes","Séries","Esportes","Desenhos","Animes"};assertEquals(ordered.length,nav.getChildCount());assertEquals(list.getParent(),settings.getParent());assertNull(button(root,"Rádios"));for(int i=0;i<ordered.length;i++)assertEquals(ordered[i],((android.widget.Button)nav.getChildAt(i)).getText().toString());
+                android.widget.LinearLayout nav=(android.widget.LinearLayout)home.getParent();String[] ordered={"Início","Filmes","Séries","Desenhos","Animes","Doramas"};assertEquals(ordered.length,nav.getChildCount());assertEquals(list.getParent(),settings.getParent());assertNull(button(root,"Rádios"));assertNull(button(root,"Esportes"));for(int i=0;i<ordered.length;i++)assertEquals(ordered[i],((android.widget.Button)nav.getChildAt(i)).getText().toString());
             });
         }
     }
@@ -451,7 +451,7 @@ public class PlaybackTest {
             try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
                 scenario.onActivity(a->{
                     android.view.View root=a.getWindow().getDecorView();assertTrue(button(root,"Início").isSelected());assertTrue(a.qaCatalogOnly());assertFalse(findEdit(root).isShown());assertNull(button(root,"TV ao vivo"));assertNull(button(root,"Agenda"));assertNull(button(root,"Carregar lista oficial • Brasil"));
-                    button(root,"Esportes").performClick();assertFalse(containsText(root,"Canal de Esportes QA"));
+                    assertNull(button(root,"Esportes"));assertFalse(containsText(root,"Canal de Esportes QA"));button(root,"Doramas").performClick();assertFalse(containsText(root,"Canal de Esportes QA"));
                     button(root,"Favoritos").performClick();assertFalse(containsText(root,"Canal de QA"));assertFalse(containsText(root,"Canal de Esportes QA"));
                     button(root,"Início").performClick();assertFalse(containsText(root,"Canal de QA"));
                     button(root,"Busca geral").performClick();assertFalse(containsText(root,"Canal de QA"));assertFalse(containsText(root,"Canal de Esportes QA"));
@@ -472,7 +472,7 @@ public class PlaybackTest {
         LibraryCore.Entry recent=new LibraryCore.Entry("QA Recente","https://example.test/recent","QA","Séries","file","home");
         LibraryCore.Entry suggested=new LibraryCore.Entry("QA Sugestão","https://example.test/suggestion","QA","Filmes","file","home");
         LibraryCore.Entry radio=new LibraryCore.Entry("QA Oculto Rádio","https://example.test/radio","QA","Rádios","file","home");
-        resume.position=120000;resume.lastPlayed=3000;recent.lastPlayed=2000;suggested.favorite=true;radio.favorite=true;radio.position=15000;radio.lastPlayed=4000;
+        resume.position=120000;resume.lastDuration=600000;resume.lastPlayed=3000;recent.lastPlayed=2000;suggested.favorite=true;radio.favorite=true;radio.position=15000;radio.lastPlayed=4000;
         try{
             store.write(java.util.Arrays.asList(resume,recent,suggested,radio));
             try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
@@ -487,6 +487,32 @@ public class PlaybackTest {
                 });
             }
             assertEquals(4,store.read().size());assertTrue(store.read().get(3).favorite);
+        }finally{store.write(before);}
+    }
+    @Test public void doramasAreIndependentAndSportsNeverSurface() throws Exception{
+        android.content.Context ctx=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getTargetContext();
+        SecureLibrary store=new SecureLibrary(ctx);java.util.List<LibraryCore.Entry> before=store.read();
+        LibraryCore.Entry first=new LibraryCore.Entry("QA Dorama S01E01","https://example.test/dorama-one","Coleção","Doramas","file","separate");
+        LibraryCore.Entry second=new LibraryCore.Entry("QA Dorama S01E02","https://example.test/dorama-two","Coleção","Doramas","file","separate");
+        LibraryCore.Entry sibling=new LibraryCore.Entry("QA Dorama S01E01","https://example.test/series-one","Coleção","Séries","file","separate");
+        LibraryCore.Entry sport=new LibraryCore.Entry("Partida Gravada QA","https://example.test/sport-recorded","QA","Esportes","file","separate");
+        sport.favorite=true;sport.position=120000;sport.lastDuration=300000;sport.lastPlayed=5000;
+        first.position=240000;first.lastDuration=600000;first.lastPlayed=4000;
+        try{
+            store.write(java.util.Arrays.asList(first,second,sibling,sport));
+            try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+                scenario.onActivity(a->{
+                    android.view.View root=a.getWindow().getDecorView();assertTrue(a.qaCatalogOnly());assertNotNull(button(root,"Detalhes"));assertNull(button(root,"Esportes"));assertFalse(containsText(root,"Partida Gravada QA"));
+                    button(root,"Doramas").performClick();android.widget.Button poster=button(root,"QA Dorama\n1 temp. · 2 ep.");focusIfTv(a,poster);poster.performClick();
+                    assertNotNull(button(root,"QA Dorama S01E01"));assertNotNull(button(root,"QA Dorama S01E02"));assertTrue(a.qaCatalogOnly());
+                    a.onBackPressed();assertTrue(button(root,"Doramas").isSelected());
+                    button(root,"Séries").performClick();assertNotNull(button(root,"QA Dorama\n1 temp. · 1 ep."));assertNull(button(root,"QA Dorama\n1 temp. · 2 ep."));
+                    button(root,"Favoritos").performClick();assertFalse(containsText(root,"Partida Gravada QA"));
+                    button(root,"Busca geral").performClick();assertFalse(containsText(root,"Partida Gravada QA"));
+                    button(root,"Início").performClick();assertFalse(containsText(root,"Partida Gravada QA"));
+                });
+            }
+            assertEquals(4,store.read().size());assertEquals(600000L,store.read().get(0).lastDuration);assertTrue(store.read().get(3).favorite);
         }finally{store.write(before);}
     }
     @Test public void catalogFocusReturnsToPosterEpisodeAndFavorite() throws Exception{

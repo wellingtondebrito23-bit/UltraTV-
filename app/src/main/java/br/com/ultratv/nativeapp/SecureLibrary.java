@@ -50,14 +50,14 @@ final class SecureLibrary {
             JSONObject j=list.getJSONObject(i);String url=LibraryCore.source(j.getString("url"),null);
             if(url==null)throw new IOException("Biblioteca inválida");
             LibraryCore.Entry e=new LibraryCore.Entry(j.getString("name"),url,j.optString("group"),j.optString("category","A revisar"),j.optString("format","auto"),j.optString("batch"),j.optString("tvgId"));
-            e.favorite=j.optBoolean("favorite");e.position=Math.max(0,j.optLong("position"));e.lastPlayed=RecentCore.validTime(j.optLong("lastPlayed"),System.currentTimeMillis());out.add(e);
+            e.favorite=j.optBoolean("favorite");e.position=Math.max(0,j.optLong("position"));e.lastDuration=Math.max(0,j.optLong("lastDuration"));e.lastPlayed=RecentCore.validTime(j.optLong("lastPlayed"),System.currentTimeMillis());out.add(e);
         }
         return out;
     }
     void write(List<LibraryCore.Entry> entries) throws Exception{
         JSONArray list=new JSONArray();
         for(LibraryCore.Entry e:entries)list.put(new JSONObject().put("name",e.name).put("url",e.url).put("group",e.group)
-            .put("category",e.category).put("format",e.format).put("batch",e.batch).put("tvgId",e.tvgId).put("favorite",e.favorite).put("position",e.position).put("lastPlayed",e.lastPlayed));
+            .put("category",e.category).put("format",e.format).put("batch",e.batch).put("tvgId",e.tvgId).put("favorite",e.favorite).put("position",e.position).put("lastPlayed",e.lastPlayed).put("lastDuration",e.lastDuration));
         byte[] plain=list.toString().getBytes(StandardCharsets.UTF_8);
         if(plain.length>13_000_000||entries.size()>LibraryCore.MAX_ITEMS)throw new IOException("Limite da biblioteca atingido");
         Cipher c=Cipher.getInstance("AES/GCM/NoPadding");c.init(Cipher.ENCRYPT_MODE,key(true));

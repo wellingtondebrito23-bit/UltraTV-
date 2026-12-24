@@ -12,21 +12,22 @@ public final class SeriesCore {
         Pattern.compile("^(.+?)\\s+temporada\\s+(\\d{1,3})\\s*[-–:]?\\s*epis[oó]dio\\s+(\\d{1,4})(?![\\p{L}\\p{N}])",Pattern.CASE_INSENSITIVE)
     };
     public static final class Key {
-        public final String batch,group,title;
-        Key(String batch,String group,String title){this.batch=batch;this.group=group;this.title=title;}
-        @Override public boolean equals(Object o){if(!(o instanceof Key))return false;Key k=(Key)o;return batch.equals(k.batch)&&group.equals(k.group)&&title.equals(k.title);}
-        @Override public int hashCode(){return Objects.hash(batch,group,title);}
+        public final String batch,group,title,category;
+        Key(String batch,String group,String title,String category){this.batch=batch;this.group=group;this.title=title;this.category=category;}
+        @Override public boolean equals(Object o){if(!(o instanceof Key))return false;Key k=(Key)o;return batch.equals(k.batch)&&group.equals(k.group)&&title.equals(k.title)&&category.equals(k.category);}
+        @Override public int hashCode(){return Objects.hash(batch,group,title,category);}
     }
     public static final class Episode {
         public final LibraryCore.Entry entry;public final Key key;public final String title;public final int season,number;
         Episode(LibraryCore.Entry e,Key k,String t,int s,int n){entry=e;key=k;title=t;season=s;number=n;}
     }
+    public static boolean episodic(String category){return "Séries".equals(category)||"Doramas".equals(category);}
     public static Episode parse(LibraryCore.Entry e){
-        if(e==null||!"Séries".equals(e.category)||e.batch==null||e.batch.isEmpty())return null;
+        if(e==null||!episodic(e.category)||LibraryCore.live(e)||e.batch==null||e.batch.isEmpty())return null;
         for(Pattern p:PATTERNS){Matcher m=p.matcher(e.name);if(m.find()){
             String title=m.group(1).trim();int season=Integer.parseInt(m.group(2)),episode=Integer.parseInt(m.group(3));
             if(title.isEmpty()||season<1||episode<1)return null;
-            return new Episode(e,new Key(e.batch,LibraryCore.normalize(e.group),LibraryCore.normalize(title)),title,season,episode);
+            return new Episode(e,new Key(e.batch,LibraryCore.normalize(e.group),LibraryCore.normalize(title),e.category),title,season,episode);
         }}
         return null;
     }

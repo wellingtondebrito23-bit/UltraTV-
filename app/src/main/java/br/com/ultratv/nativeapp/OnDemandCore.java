@@ -3,13 +3,23 @@ import java.util.*;
 /** On-demand view only: opening a view never mutates the encrypted library. */
 public final class OnDemandCore {
     public static final String HOME="Início";
-    private static final Set<String> TABS=new HashSet<>(Arrays.asList(HOME,"Filmes","Séries","Esportes","Infantil","Animes","Favoritos","Continuar","Todos","A revisar"));
+    private static final Set<String> TABS=new HashSet<>(Arrays.asList(HOME,"Filmes","Séries","Infantil","Animes","Doramas","Favoritos","Continuar","Todos","A revisar"));
     private OnDemandCore(){}
-    public static boolean allowed(LibraryCore.Entry entry){return entry!=null&&!"Rádios".equals(entry.category)&&!LibraryCore.live(entry);}
+    public static boolean allowed(LibraryCore.Entry entry){return entry!=null&&!"Rádios".equals(entry.category)&&!"Esportes".equals(entry.category)&&!LibraryCore.live(entry);}
     public static List<LibraryCore.Entry> visible(List<LibraryCore.Entry> source){
         List<LibraryCore.Entry> out=new ArrayList<>();for(LibraryCore.Entry e:source)if(allowed(e))out.add(e);return out;
     }
     public static String tab(String target){return TABS.contains(target)?target:HOME;}
+    public static int progress(LibraryCore.Entry e){
+        if(e==null||e.position<=0||e.lastDuration<=0||e.position>=e.lastDuration)return -1;
+        return Math.min(99,Math.max(1,(int)(100.0*e.position/e.lastDuration)));
+    }
+    public static LibraryCore.Entry featured(List<LibraryCore.Entry> source){
+        List<LibraryCore.Entry> picks=suggested(source,12);
+        for(LibraryCore.Entry e:picks)if(OpenCatalog.illustration(e)>=0)return e;
+        if(!picks.isEmpty())return picks.get(0);
+        return null;
+    }
     private static List<LibraryCore.Entry> history(List<LibraryCore.Entry> source,int limit,boolean resume){
         List<LibraryCore.Entry> out=new ArrayList<>();
         for(LibraryCore.Entry e:source)if(allowed(e)&&OpenCatalog.landscape(e)&&(resume?e.position>0:e.position<=0&&e.lastPlayed>0))out.add(e);

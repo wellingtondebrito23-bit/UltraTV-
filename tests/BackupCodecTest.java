@@ -34,6 +34,8 @@ public class BackupCodecTest{
         Entry r=BackupCodec.open(a,pass).get(0);
         check(r.name.equals(e.name)&&r.url.equals(e.url)&&r.group.equals(e.group)&&r.batch.equals(e.batch)&&r.category.equals(e.category)&&r.format.equals(e.format)&&r.tvgId.equals(e.tvgId),"Backup preserva metadados");
         check(r.favorite&&r.position==88500,"Backup preserva favoritos e progresso");
+        Entry drama=new Entry("QA Dorama","https://example.test/drama","Doramas","Doramas","file","qa"),sport=new Entry("QA antigo","https://example.test/sport","Esportes","Esportes","file","qa");
+        List<Entry> migrated=BackupCodec.open(BackupCodec.seal(Arrays.asList(drama,sport),pass),pass);check(migrated.get(0).category.equals("Doramas")&&migrated.get(1).category.equals("Esportes"),"Backup aceita Doramas e preserva esportes legados");
         Entry old=BackupCodec.open(legacy(e,pass),pass).get(0);
         check(old.tvgId.isEmpty()&&old.favorite&&old.position==e.position&&old.url.equals(e.url),"Backup 0.65 (v1) restaurado sem perda");
         rejects(()->BackupCodec.open(a,"Frase de teste errada".toCharArray()),"Senha incorreta rejeitada");

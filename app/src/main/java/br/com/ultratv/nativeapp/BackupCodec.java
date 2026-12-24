@@ -13,7 +13,7 @@ public final class BackupCodec {
     private static final byte[] MAGIC={'U','T','V','B',2};
     private static final int SALT=16, IV=12, TAG=16, HEADER=MAGIC.length+SALT+IV, ITERATIONS=600_000;
     public static final int MAX_PLAIN=13_000_000, MAX_FILE=MAX_PLAIN+HEADER+TAG;
-    private static final Set<String> CATEGORIES=new HashSet<>(Arrays.asList("TV ao vivo","Filmes","Séries","Esportes","Infantil","Animes","Rádios","A revisar"));
+    private static final Set<String> CATEGORIES=new HashSet<>(Arrays.asList("TV ao vivo","Filmes","Séries","Esportes","Infantil","Animes","Doramas","Rádios","A revisar"));
     private static final Set<String> FORMATS=new HashSet<>(Arrays.asList("auto","hls","dash","file"));
     private static void password(char[] pass){
         if(pass==null||pass.length<12||pass.length>128)throw new IllegalArgumentException("Frase de recuperação: entre 12 e 128 caracteres.");
