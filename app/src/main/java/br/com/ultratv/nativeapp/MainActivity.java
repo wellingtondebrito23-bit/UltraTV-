@@ -1268,9 +1268,17 @@ public class MainActivity extends Activity {
         LinearLayout actions=horizontal();copy.addView(actions,new LinearLayout.LayoutParams(-1,-2));
         add(actions,anchor(primaryButton("Assistir",()->choose(e)),"home:play"));add(actions,anchor(button("Detalhes",()->openEntry(e)),"home:detail"));
     }
+    private boolean offerCatalogSetup(){return profilesReadable&&writable&&ProfileCore.mayManageSources(profileState)&&!bulkAvailable();}
+    private void renderCatalogSetup(){
+        LinearLayout notice=new LinearLayout(this);notice.setOrientation(LinearLayout.VERTICAL);notice.setPadding(px(12),px(9),px(12),px(9));notice.setBackground(glass(0xff172638,0xff42566d,1,11));
+        LinearLayout.LayoutParams np=new LinearLayout.LayoutParams(-1,-2);np.setMargins(px(4),px(4),px(4),px(9));catalog.addView(notice,np);
+        notice.addView(text("Seu catálogo ainda não foi importado",16,TEXT,true));
+        notice.addView(text("Importe seu arquivo .ucatalog para ver seus filmes, séries e demais títulos.",13,MUTED,false));
+        Button importButton=anchor(primaryButton("Importar meu catálogo",this::bulkImportDialog),"catalog:setup");notice.addView(importButton,new LinearLayout.LayoutParams(-1,-2));
+    }
     private void renderHome(){
         List<LibraryCore.Entry> resume=OnDemandCore.resume(entries,8),suggested=OnDemandCore.suggested(entries,12),recent=OnDemandCore.recent(entries,8);
-        boolean imported=bulkAvailable();LibraryCore.Entry feature=imported?null:OnDemandCore.featured(entries);
+        boolean imported=bulkAvailable();if(offerCatalogSetup())renderCatalogSetup();LibraryCore.Entry feature=imported?null:OnDemandCore.featured(entries);
         recent.removeIf(resume::contains);suggested.removeIf(e->resume.contains(e)||recent.contains(e)||(imported&&BulkCatalog.imported(e)));
         if(feature!=null&&!resume.contains(feature)&&!recent.contains(feature)){homeFeature(feature);suggested.remove(feature);}
         if(!resume.isEmpty()){homeShelf("Continuar assistindo",resume,true);if(OnDemandCore.resume(entries,9).size()>8)add(catalog,button("Ver todos em andamento",()->select("Continuar")));}
@@ -1296,6 +1304,7 @@ public class MainActivity extends Activity {
         sectionTitle.setText("Todos".equals(filter)?"Busca geral":"Favoritos".equals(filter)?"Favoritos":CatalogPresentation.category(filter));
         search.setHint(filter.equals("Agenda")?"Buscar programação":filter.equals("TV ao vivo")?"Buscar canal…":"Buscar título, grupo ou episódio");
         if(filter.equals("Agenda")){renderAgenda();return;}
+        if((BulkCatalog.CATEGORIES.contains(filter)||"Todos".equals(filter))&&offerCatalogSetup())renderCatalogSetup();
         if(emptyLive){
             LinearLayout welcome=new LinearLayout(this);welcome.setOrientation(LinearLayout.VERTICAL);welcome.setPadding(px(18),px(20),px(18),px(20));welcome.setBackground(shape(0xff101e30,0xff34475b,1));
             catalog.addView(welcome,new LinearLayout.LayoutParams(-1,-2));
@@ -1565,17 +1574,18 @@ public class MainActivity extends Activity {
         if(!home){total.setText("Biblioteca + catálogo local");search.setHint(global?"Buscar em todas as categorias":"Buscar título");}
 
         final LinearLayout section=new LinearLayout(this);section.setOrientation(LinearLayout.VERTICAL);
-        TextView heading=text(home?"Explore o catálogo":global?"Resultados do catálogo importado":"Catálogo importado",18,TEXT,true);heading.setPadding(px(6),px(16),px(6),px(8));section.addView(heading);if(home)catalog.addView(section,Math.min(homeImportedInsertAt,catalog.getChildCount()));else catalog.addView(section);
+        TextView heading=text(home?"Explore o catálogo":global?"Resultados do catálogo importado":"Catálogo importado",18,TEXT,true);heading.setPadding(px(6),px(16),px(6),px(8));section.addView(heading);if(home)catalog.addView(section,Math.min(homeImportedInsertAt,catalog.getChildCount()));else catalog.addView(section,0);
         if(!home&&!global){Button groups=anchor(button(group==null?"Todas as categorias internas":"Categoria: "+LibraryCore.truncate(group,40),()->showBulkGroups(cat)), "bulk:groups");groups.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);section.addView(groups,new LinearLayout.LayoutParams(-1,-2));}
         if(global&&q.trim().isEmpty()){section.addView(text("Digite um título para pesquisar filmes, séries, desenhos, animes e doramas.",14,MUTED,false));return;}
         TextView loading=text("Carregando…",14,MUTED,false);section.addView(loading);
         bulkWorker.execute(()->{
-            List<BulkCatalog.Title> result;boolean error=false;
-            try{result=home?BulkCatalog.suggestions(this,p):BulkCatalog.search(this,p,cat,group,q,offset,BulkCatalog.PAGE+1);if(home)result.removeIf(t->t.artworkId!=null&&homeHistory.contains(t.artworkId));}catch(Exception ex){result=Collections.emptyList();error=true;}
-            final List<BulkCatalog.Title> titles=result;final boolean failed=error;
+            List<BulkCatalog.Title> result;boolean error=false;long count=-1;
+            try{result=home?BulkCatalog.suggestions(this,p):BulkCatalog.search(this,p,cat,group,q,offset,BulkCatalog.PAGE+1);if(home)result.removeIf(t->t.artworkId!=null&&homeHistory.contains(t.artworkId));if(!global)count=BulkCatalog.countTitles(this,p,cat);}catch(Exception ex){result=Collections.emptyList();error=true;}
+            final List<BulkCatalog.Title> titles=result;final boolean failed=error;final long titleCount=count;
             handler.post(()->{if(ticket!=bulkGeneration||!bulkCurrent(p,revision)||section.getParent()!=catalog)return;
                 section.removeView(loading);
                 if(failed){section.addView(text("Catálogo indisponível. Reimporte o arquivo nas configurações.",14,MUTED,false));return;}
+                if(titleCount>=0){String label=java.text.NumberFormat.getIntegerInstance(new Locale("pt","BR")).format(titleCount)+(titleCount==1?" título cadastrado":" títulos cadastrados");TextView summary=text(label,13,MUTED,false);summary.setPadding(px(6),0,px(6),px(6));section.addView(summary,1);}
                 int n=Math.min(titles.size(),BulkCatalog.PAGE);int cols=columns();
                 for(int i=0;i<n;i+=cols){LinearLayout row=horizontal();section.addView(row,new LinearLayout.LayoutParams(-1,-2));
                     for(int j=i;j<Math.min(n,i+cols);j++){BulkCatalog.Title t=titles.get(j);FrameLayout card=bulkCard(t,home||global);

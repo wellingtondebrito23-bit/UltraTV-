@@ -897,12 +897,17 @@ public class PlaybackTest {
             assertNotNull("Compartilhamento deve aparecer no sistema",share.resolveActivity(ctx.getPackageManager()));
             share.setClass(ctx,MainActivity.class);
             try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(share)){
-                scenario.onActivity(a->{assertTrue(a.qaCatalogImportOffered());assertFalse(BulkCatalog.available(ctx,profile));a.qaConfirmSharedCatalog(false);});
+                scenario.onActivity(a->{assertTrue(a.qaCatalogImportOffered());assertFalse(BulkCatalog.available(ctx,profile));assertNotNull(button(a.getWindow().getDecorView(),"Importar meu catálogo"));a.qaConfirmSharedCatalog(false);});
                 awaitSharedCatalogIdle(scenario);assertFalse(BulkCatalog.available(ctx,profile));
+                scenario.onActivity(a->{android.view.View root=a.getWindow().getDecorView();button(root,"Filmes").performClick();assertNotNull(button(root,"Importar meu catálogo"));button(root,"Séries").performClick();assertNotNull(button(root,"Importar meu catálogo"));button(root,"Início").performClick();assertNotNull(button(root,"Importar meu catálogo"));});
                 scenario.onActivity(a->{a.onNewIntent(new android.content.Intent(android.content.Intent.ACTION_VIEW).setDataAndType(android.net.Uri.parse("https://example.test/no"),"application/vnd.ultracine.catalog"));assertFalse(a.qaCatalogImportOffered());});
                 scenario.onActivity(a->{a.onNewIntent(share);assertTrue(a.qaCatalogImportOffered());a.qaConfirmSharedCatalog(true);});
                 awaitSharedCatalogIdle(scenario);
                 assertEquals("Compartilhamento QA",BulkCatalog.search(ctx,profile,"Filmes","",0,1).get(0).name);
+                assertEquals(1L,BulkCatalog.countTitles(ctx,profile,null));assertEquals(1L,BulkCatalog.countTitles(ctx,profile,"Filmes"));assertEquals(0L,BulkCatalog.countTitles(ctx,profile,"Séries"));
+                AtomicBoolean summaryReady=new AtomicBoolean(false);long summaryDeadline=SystemClock.elapsedRealtime()+8000;
+                while(SystemClock.elapsedRealtime()<summaryDeadline&&!summaryReady.get()){scenario.onActivity(a->{android.view.View root=a.getWindow().getDecorView();summaryReady.set(button(root,"Importar meu catálogo")==null&&containsText(root,"1 título cadastrado")&&root.findViewWithTag("bulk:1")!=null);});if(!summaryReady.get())SystemClock.sleep(100);}
+                assertTrue("A página inicial deve confirmar que o catálogo foi importado",summaryReady.get());
                 for(int n=1;n<media.size();n++){
                     final android.net.Uri uri=media.get(n);
                     final android.content.Intent invalid=new android.content.Intent(android.content.Intent.ACTION_SEND).setType("application/octet-stream").putExtra(android.content.Intent.EXTRA_STREAM,uri);
@@ -915,6 +920,7 @@ public class PlaybackTest {
                 scenario.onActivity(a->{a.onNewIntent(view);assertTrue(a.qaCatalogImportOffered());a.qaConfirmSharedCatalog(false);});
                 awaitSharedCatalogIdle(scenario);
                 android.util.Log.i("UltraCineQA","QA_CATALOG_SHARE confirm=true cancel=true invalid_preserved=true content_only=true");
+                android.util.Log.i("UltraCineQA","QA_CATALOG_ONBOARDING home=true films=true series=true imported_count=true");
             }
         }finally{
             BulkCatalog.remove(ctx,profile);tmp.delete();

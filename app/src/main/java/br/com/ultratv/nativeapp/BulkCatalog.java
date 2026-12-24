@@ -157,6 +157,14 @@ public final class BulkCatalog {
             while(q.moveToNext())out.add(new Group(q.getString(0),q.getInt(1)));
         }return out;
     }
+    /** Count catalog titles only; category totals are independent of search filters. */
+    public static long countTitles(Context c,String profile,String category){
+        if(category!=null&&!CATEGORIES.contains(category))throw new IllegalArgumentException("Categoria inválida");
+        if(!available(c,profile))return 0;
+        try(SQLiteDatabase db=open(c,profile)){
+            return number(db,category==null?"SELECT COUNT(*) FROM titles":"SELECT COUNT(*) FROM titles WHERE category=?",category==null?null:new String[]{category});
+        }
+    }
     public static List<Title> suggestions(Context c,String profile){List<Title> out=new ArrayList<>();for(String cat:CATEGORIES){List<Title> one=search(c,profile,cat,"",0,2);out.addAll(one);}return out;}
     public static List<Integer> seasons(Context c,String profile,long title){
         ArrayList<Integer> out=new ArrayList<>();try(SQLiteDatabase db=open(c,profile);Cursor q=db.rawQuery("SELECT DISTINCT season FROM items WHERE title_id=? ORDER BY season",new String[]{Long.toString(title)})){while(q.moveToNext()&&out.size()<1000)out.add(q.getInt(0));}return out;

@@ -229,3 +229,7 @@ Não há APK para Tizen (Samsung), webOS (LG) ou iOS. Não há catálogo ilimita
 ## 1.00 RC4 — correção de manifesto para distribuição
 - O atributo supportsPictureInPicture tem valor constante true no manifesto, conforme exigência do lint Android. A aplicação mantém a proteção em tempo de execução: pipSupported() exige aparelho não-TV, API >= 26 e recurso PiP disponível. Não há entrada automática em PiP.
 - QA RC4 usa identificador isolado QA102. A distribuição usa br.com.ultratv.nativeapp e continua sem assinatura no GitHub. A chave será criada/guardada exclusivamente pelo titular com o kit local.
+
+## 1.00 RC5 — catálogo do usuário visível e importação direta
+- Início, Filmes, Séries e demais categorias mostram ação Importar meu catálogo quando o perfil administrador ainda não importou .ucatalog. O aviso desaparece após importação válida. Títulos do catálogo importado passam à frente das fontes de demonstração nas categorias, e a contagem persistente é exibida sem confundir paginação com quantidade total.
+- O arquivo fornecido pelo usuário permanece privado e separado do APK/repositório. Para ver o catálogo, importa-se o arquivo local uma vez na instalação. Não há download automático nem acesso à transmissão durante importação.
