@@ -794,10 +794,10 @@ public class PlaybackTest {
                 assertEquals(0,clip.requests.get());clickActiveDialog("Reproduzir HTTP");awaitLocalFrame(scenario);
                 AtomicBoolean ready=new AtomicBoolean(false);long end=SystemClock.elapsedRealtime()+6000;
                 while(SystemClock.elapsedRealtime()<end&&!ready.get()){scenario.onActivity(a->{android.widget.Button next=button(a.getWindow().getDecorView(),"Próximo episódio");ready.set(next!=null&&next.getVisibility()==android.view.View.VISIBLE);});if(!ready.get())SystemClock.sleep(100);}
-                assertTrue("Próximo indexado não ficou disponível",ready.get());assertEquals("Não deve pré-carregar outras fontes na biblioteca",1,store.read().size());
+                assertTrue("Próximo indexado não ficou disponível",ready.get());assertEquals("Não deve pré-carregar outras fontes importadas",1,store.read().stream().filter(BulkCatalog::imported).count());
                 scenario.onActivity(a->button(a.getWindow().getDecorView(),"Próximo episódio").performClick());
                 assertFalse("A próxima fonte HTTP não pode abrir sem autorização",clip.paths.contains("/e08.mp4"));clickActiveDialog("Reproduzir HTTP");awaitLocalFrame(scenario);
-                assertTrue(clip.paths.contains("/e08.mp4"));assertEquals(2,store.read().size());assertTrue(store.read().get(0).favorite);
+                assertTrue(clip.paths.contains("/e08.mp4"));java.util.List<LibraryCore.Entry> saved=store.read();assertEquals(2,saved.stream().filter(BulkCatalog::imported).count());assertTrue(saved.stream().anyMatch(e->e.url.equals(seventh.url)&&e.favorite));
             }
         }finally{BulkCatalog.remove(ctx,profile);store.write(before);tmp.delete();}
     }

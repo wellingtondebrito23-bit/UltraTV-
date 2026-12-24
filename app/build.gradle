@@ -7,7 +7,7 @@ android {
         minSdk 23
         targetSdk 35
         versionCode 98
-        versionName '0.98-alpha'
+        versionName '0.98-alpha-r2'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
         manifestPlaceholders = [ultraLabel: 'UltraCine']
     }
@@ -19,7 +19,7 @@ android {
         debug {
             applicationIdSuffix '.qa098'
             versionNameSuffix '-qa'
-            manifestPlaceholders = [ultraLabel: 'UltraCine QA 0.98']
+            manifestPlaceholders = [ultraLabel: 'UltraCine QA 0.98 r2']
         }
         release { minifyEnabled false }
     }

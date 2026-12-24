@@ -1,6 +1,7 @@
 # UltraCine Android / Android TV 0.98-alpha
 
-## Revisão 0.98 — estabilização dos testes de diálogos
+## Revisão 0.98 r2 — estabilização dos testes de diálogos
+- Contagem verificada apenas nas fontes importadas, sem contar os seis exemplos abertos que o aplicativo instala por padrão; confirma favorito pela fonte original.
 - As falhas da instrumentação 0.96 em Android envolveram a janela ativa de acessibilidade. A bancada agora inspeciona as janelas reais do aplicativo e seus controles visíveis, com clique no botão verdadeiro; mantém todas as asserções de confirmação HTTP e decodificação.
 - Os testes de ajustes e diagnóstico verificam o conteúdo da janela modal, inclusive itens da lista disponíveis por rolagem. Nenhuma confirmação foi removida do aplicativo.
 
