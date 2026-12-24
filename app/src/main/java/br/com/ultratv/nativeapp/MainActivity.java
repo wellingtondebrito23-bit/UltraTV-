@@ -33,7 +33,7 @@ public class MainActivity extends Activity {
     private int bulkOffset=0,bulkGeneration=0,bulkRevision=0;
     private LibraryCore.Entry bulkNextCandidate,bulkNextOwner;
     private int bulkNextRevision=-1;
-    private String bulkGroup=null;
+    private String bulkGroup=null,bulkReturnFocus=null,bulkPendingFocus=null;
     private final ExecutorService bulkWorker=Executors.newSingleThreadExecutor();
     private char[] pendingBackupPass;
     private final Handler handler=new Handler(Looper.getMainLooper());
@@ -406,7 +406,7 @@ public class MainActivity extends Activity {
         sectionTitle=text("",isTv?19:18,TEXT,true);sectionTitle.setSingleLine(true);sectionTitle.setEllipsize(TextUtils.TruncateAt.END);sectionHead.addView(sectionTitle,new LinearLayout.LayoutParams(0,-2,1));
         total=text("",12,MUTED,false);total.setSingleLine(true);sectionHead.addView(total,new LinearLayout.LayoutParams(-2,-2));libraryPane.addView(sectionHead,new LinearLayout.LayoutParams(-1,-2));
         search=new EditText(this);search.setSingleLine(true);search.setTextColor(TEXT);search.setHintTextColor(MUTED);search.setHint("Buscar na biblioteca");search.setTextSize(isTv?19:15);search.setBackground(shape(CARD,0xff334356,1));search.setPadding(px(10),px(9),px(10),px(9));libraryPane.addView(search,new LinearLayout.LayoutParams(-1,-2));
-        search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int a,int c,int f){}public void onTextChanged(CharSequence s,int a,int b,int c){bulkOffset=0;visibleLimit=80;handler.removeCallbacks(refreshCatalog);handler.postDelayed(refreshCatalog,150);}public void afterTextChanged(Editable e){}});
+        search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int a,int c,int f){}public void onTextChanged(CharSequence s,int a,int b,int c){bulkOffset=0;bulkPendingFocus=null;visibleLimit=80;handler.removeCallbacks(refreshCatalog);handler.postDelayed(refreshCatalog,150);}public void afterTextChanged(Editable e){}});
         filters=scrollingRow(libraryPane);filterScroll=(View)filters.getParent();
         
         libraryScroll=new ScrollView(this);catalog=new LinearLayout(this);catalog.setOrientation(LinearLayout.VERTICAL);libraryScroll.addView(catalog);libraryPane.addView(libraryScroll,new LinearLayout.LayoutParams(-1,0,1));
@@ -995,7 +995,7 @@ public class MainActivity extends Activity {
     private void select(String target){
         // Selecting a category is returning to the catalog, not a request to keep playing.
         if(player!=null){stop(false);message("");}
-        bulkOffset=0;bulkGroup=null;filter=OnDemandCore.tab(target);selectedSeries=null;selectedSeason=0;selectedTitle=null;catalogGroup=null;visibleLimit=80;requestedCatalogFocus=null;titleParentLimit=80;seriesParentLimit=80;search.setText("");handler.removeCallbacks(refreshCatalog);search.clearFocus();render();libraryScroll.scrollTo(0,0);if(isTv)focusPrimary();
+        bulkOffset=0;bulkGroup=null;bulkReturnFocus=null;bulkPendingFocus=null;filter=OnDemandCore.tab(target);selectedSeries=null;selectedSeason=0;selectedTitle=null;catalogGroup=null;visibleLimit=80;requestedCatalogFocus=null;titleParentLimit=80;seriesParentLimit=80;search.setText("");handler.removeCallbacks(refreshCatalog);search.clearFocus();render();libraryScroll.scrollTo(0,0);if(isTv)focusPrimary();
     }
     private void focusPrimary(){
         if(primaryNav==null||primaryNav.getVisibility()!=View.VISIBLE)return;
@@ -1006,11 +1006,12 @@ public class MainActivity extends Activity {
         if(primaryNav.getChildCount()>0)primaryNav.getChildAt(0).requestFocus();
     }
     private final Runnable refreshCatalog=()->render();
-    private void openEntry(LibraryCore.Entry e){
+    private void openEntry(LibraryCore.Entry e){openEntry(e,null);}
+    private void openEntry(LibraryCore.Entry e,String returnTag){
         if(!entries.contains(e)||!OnDemandCore.allowed(e))return;
         if(vodEntry(e)){
             if(player!=null){stop(false);message("");}
-            if(selectedTitle==null)titleParentLimit=visibleLimit;selectedTitle=e;visibleLimit=80;requestedCatalogFocus="detail:watch";libraryScroll.scrollTo(0,0);render();
+            if(selectedTitle==null){titleParentLimit=visibleLimit;bulkReturnFocus=returnTag;}selectedTitle=e;visibleLimit=80;requestedCatalogFocus="detail:watch";libraryScroll.scrollTo(0,0);render();
         }else choose(e);
     }
     private void openSeries(SeriesCore.Key key){
@@ -1018,11 +1019,11 @@ public class MainActivity extends Activity {
         if(player!=null){stop(false);message("");}
         boolean same=key.category.equals(filter);
         if(selectedSeries==null)seriesParentLimit=selectedTitle==null?visibleLimit:titleParentLimit;
-        filter=key.category;selectedSeries=key;selectedSeason=0;selectedTitle=null;visibleLimit=80;requestedCatalogFocus="series:watch";
+        filter=key.category;selectedSeries=key;selectedSeason=0;selectedTitle=null;bulkReturnFocus=null;bulkPendingFocus=null;visibleLimit=80;requestedCatalogFocus="series:watch";
         if(!same){search.setText("");catalogGroup=null;}handler.removeCallbacks(refreshCatalog);search.clearFocus();libraryScroll.scrollTo(0,0);render();
     }
     private void backCatalog(){
-        if(selectedTitle!=null){requestedCatalogFocus=selectedTitle;selectedTitle=null;visibleLimit=titleParentLimit;}
+        if(selectedTitle!=null){requestedCatalogFocus=bulkReturnFocus!=null?bulkReturnFocus:selectedTitle;bulkReturnFocus=null;selectedTitle=null;visibleLimit=titleParentLimit;}
         else if(selectedSeries!=null){requestedCatalogFocus=selectedSeries;selectedSeries=null;selectedSeason=0;visibleLimit=seriesParentLimit;}
         if(!isTv)libraryScroll.scrollTo(0,0);
         render();
@@ -1188,7 +1189,9 @@ public class MainActivity extends Activity {
         requestedCatalogFocus=null;
         renderContents();renderBulkAfter();
         if(isTv&&!fullscreen&&!pipMode&&(requested||hadCatalogFocus)){
-            if(!restoreCatalogFocus(target)&&!(selectedTitle!=null&&restoreCatalogFocus("detail:watch"))&&!(selectedSeries!=null&&(restoreCatalogFocus("series:watch")||restoreCatalogFocus("series:back"))))focusPrimary();
+            boolean restored=restoreCatalogFocus(target);
+            if(!restored&&selectedTitle==null&&selectedSeries==null&&target instanceof String&&((String)target).startsWith("bulk:"))bulkPendingFocus=(String)target;
+            if(!restored&&!(selectedTitle!=null&&restoreCatalogFocus("detail:watch"))&&!(selectedSeries!=null&&(restoreCatalogFocus("series:watch")||restoreCatalogFocus("series:back"))))focusPrimary();
         }
     }
     private void loadHomeArt(ImageView image,LibraryCore.Entry entry,int size){
@@ -1265,7 +1268,7 @@ public class MainActivity extends Activity {
         if(selectedTitle!=null){renderTitle(selectedTitle);return;}
         if(open!=null){renderSeriesDetail(open);return;}
         if(home){renderHome();return;}
-        sectionTitle.setText("Favoritos".equals(filter)?"Favoritos":CatalogPresentation.category(filter));
+        sectionTitle.setText("Todos".equals(filter)?"Busca geral":"Favoritos".equals(filter)?"Favoritos":CatalogPresentation.category(filter));
         search.setHint(filter.equals("Agenda")?"Buscar programação":filter.equals("TV ao vivo")?"Buscar canal…":"Buscar título, grupo ou episódio");
         if(filter.equals("Agenda")){renderAgenda();return;}
         if(emptyLive){
@@ -1279,7 +1282,7 @@ public class MainActivity extends Activity {
         boolean live=filter.equals("TV ao vivo"),groups=!live&&!filter.equals("Favoritos")&&!filter.equals("Continuar");
         List<LibraryCore.Entry> rows=index().search(filter,search.getText().toString(),groups?catalogGroup:live?liveGroup:null,groups||live,live?liveFavoritesFirst:groups&&catalogFavoritesFirst);
         if(live){if(liveView.equals("Favoritos"))rows=RecentCore.favorites(rows);else if(liveView.equals("Recentes"))rows=RecentCore.channels(rows,null,System.currentTimeMillis());}
-        if(bulkAvailable()&&BulkCatalog.CATEGORIES.contains(filter)){rows=new ArrayList<>(rows);rows.removeIf(e->e.batch!=null&&e.batch.startsWith("ucatalog-v1:"));}
+        if(bulkAvailable()&&(BulkCatalog.CATEGORIES.contains(filter)||"Todos".equals(filter))){rows=new ArrayList<>(rows);rows.removeIf(BulkCatalog::imported);}
 
         List<LibraryCore.Entry> visible=new ArrayList<>();
         for(ChannelGroupCore.Group g:ChannelGroupCore.group(rows)){LibraryCore.Entry rep=g.representative(current);visible.add(rep);if(g.sources.size()>1)shownSources.put(rep,g.sources);}
@@ -1287,7 +1290,7 @@ public class MainActivity extends Activity {
         if(live)renderLiveControls();else if(groups&&!SeriesCore.episodic(filter))renderCatalogControls(rows.size());
         total.setText(CatalogPresentation.count(rows.size(),live?"canal":"título",live?"canais":"títulos"));
         for(int i=0;i<filters.getChildCount();i++){View v=filters.getChildAt(i);if(v instanceof Button)bStyle((Button)v,((Button)v).getText().toString().equals(filter));}
-        if(rows.isEmpty()){if(SeriesCore.episodic(filter)&&catalogGroup!=null)renderCatalogControls(0);if(!bulkAvailable()||!BulkCatalog.CATEGORIES.contains(filter))catalog.addView(text(live?"Nenhum canal nesta seleção.":"Nenhum título nesta categoria.",16,MUTED,false));return;}
+        if(rows.isEmpty()){if(SeriesCore.episodic(filter)&&catalogGroup!=null)renderCatalogControls(0);if(!bulkAvailable()||(!BulkCatalog.CATEGORIES.contains(filter)&&!"Todos".equals(filter)))catalog.addView(text(live?"Nenhum canal nesta seleção.":"Nenhum título nesta categoria.",16,MUTED,false));return;}
         if(SeriesCore.episodic(filter)){
             SeriesCore.Catalog grouped=index().seriesMatching(rows);
             total.setText(CatalogPresentation.count(grouped.series.size()+grouped.ungrouped.size(),"título","títulos"));renderCatalogControls(grouped.series.size()+grouped.ungrouped.size());
@@ -1530,14 +1533,15 @@ public class MainActivity extends Activity {
     private boolean bulkCurrent(String p,int revision){return !isDestroyed()&&!isFinishing()&&bulkAvailable()&&p.equals(profileState.active)&&revision==bulkRevision;}
     private void renderBulkAfter(){
         final int ticket=++bulkGeneration;
-        boolean home=OnDemandCore.HOME.equals(filter);
-        if(fullscreen||pipMode||selectedTitle!=null||selectedSeries!=null||!bulkAvailable()||(!home&&!BulkCatalog.CATEGORIES.contains(filter)))return;
-        final String p=profileState.active,cat=home?null:filter,q=search.getText().toString(),group=bulkGroup;final int offset=bulkOffset,revision=bulkRevision;
-        if(!home){total.setText("Biblioteca + catálogo local");search.setHint("Buscar título");}
+        boolean home=OnDemandCore.HOME.equals(filter),global="Todos".equals(filter);
+        if(fullscreen||pipMode||selectedTitle!=null||selectedSeries!=null||!bulkAvailable()||(!home&&!global&&!BulkCatalog.CATEGORIES.contains(filter)))return;
+        final String p=profileState.active,cat=home||global?null:filter,q=search.getText().toString(),group=global?null:bulkGroup;final int offset=bulkOffset,revision=bulkRevision;
+        if(!home){total.setText("Biblioteca + catálogo local");search.setHint(global?"Buscar em todas as categorias":"Buscar título");}
 
         final LinearLayout section=new LinearLayout(this);section.setOrientation(LinearLayout.VERTICAL);
-        TextView heading=text(home?"Explore o catálogo":"Catálogo importado",18,TEXT,true);heading.setPadding(px(6),px(16),px(6),px(8));section.addView(heading);catalog.addView(section);
-        if(!home){Button groups=anchor(button(group==null?"Todas as categorias internas":"Categoria: "+LibraryCore.truncate(group,40),()->showBulkGroups(cat)), "bulk:groups");groups.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);section.addView(groups,new LinearLayout.LayoutParams(-1,-2));}
+        TextView heading=text(home?"Explore o catálogo":global?"Resultados do catálogo importado":"Catálogo importado",18,TEXT,true);heading.setPadding(px(6),px(16),px(6),px(8));section.addView(heading);catalog.addView(section);
+        if(!home&&!global){Button groups=anchor(button(group==null?"Todas as categorias internas":"Categoria: "+LibraryCore.truncate(group,40),()->showBulkGroups(cat)), "bulk:groups");groups.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);section.addView(groups,new LinearLayout.LayoutParams(-1,-2));}
+        if(global&&q.trim().isEmpty()){section.addView(text("Digite um título para pesquisar filmes, séries, desenhos, animes e doramas.",14,MUTED,false));return;}
         TextView loading=text("Carregando…",14,MUTED,false);section.addView(loading);
         bulkWorker.execute(()->{
             List<BulkCatalog.Title> result;boolean error=false;
@@ -1548,15 +1552,26 @@ public class MainActivity extends Activity {
                 if(failed){section.addView(text("Catálogo indisponível. Reimporte o arquivo nas configurações.",14,MUTED,false));return;}
                 int n=Math.min(titles.size(),BulkCatalog.PAGE);int cols=columns();
                 for(int i=0;i<n;i+=cols){LinearLayout row=horizontal();section.addView(row,new LinearLayout.LayoutParams(-1,-2));
-                    for(int j=i;j<Math.min(n,i+cols);j++){BulkCatalog.Title t=titles.get(j);Button b=anchor(button(t.label(),()->showBulkTitle(t)), "bulk:"+t.id);
-                        b.setGravity(Gravity.CENTER);b.setMaxLines(4);b.setEllipsize(TextUtils.TruncateAt.END);
-                        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,px(isTv?116:104),1);lp.setMargins(px(4),px(4),px(4),px(4));row.addView(b,lp);
+                    for(int j=i;j<Math.min(n,i+cols);j++){BulkCatalog.Title t=titles.get(j);Button b=anchor(bulkCard(t,home||global), "bulk:"+t.id);
+                        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,px(isTv?132:118),1);lp.setMargins(px(4),px(4),px(4),px(4));row.addView(b,lp);
                     }for(int j=Math.min(n,i+cols);j<i+cols;j++)row.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
                 }
                 if(n==0)section.addView(text("Nenhum resultado no catálogo importado.",14,MUTED,false));
+                if(isTv&&bulkPendingFocus!=null){String pending=bulkPendingFocus;bulkPendingFocus=null;restoreCatalogFocus(pending);}
                 if(!home&&(offset>0||titles.size()>BulkCatalog.PAGE)){LinearLayout nav=horizontal();section.addView(nav);if(offset>0)add(nav,button("Página anterior",()->{bulkOffset=Math.max(0,offset-BulkCatalog.PAGE);render();libraryScroll.scrollTo(0,0);}));if(titles.size()>BulkCatalog.PAGE)add(nav,button("Próxima página",()->{bulkOffset=offset+BulkCatalog.PAGE;render();libraryScroll.scrollTo(0,0);}));}
             });
         });
+    }
+    private GradientDrawable bulkCardBackground(String category,boolean focused){
+        int color="Doramas".equals(category)?0xff382b48:"Animes".equals(category)?0xff273d58:"Infantil".equals(category)?0xff234741:"Séries".equals(category)?0xff2b3558:0xff1c374a;
+        GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{color,0xff111c2c,0xff0b1421});d.setCornerRadius(dp(13));d.setStroke(px(focused?3:1),focused?ACCENT:0x77678da8);return d;
+    }
+    private Button bulkCard(BulkCatalog.Title title,boolean showCategory){
+        String name=title.label()+(showCategory?"\n"+CatalogPresentation.category(title.category):"");
+        Button b=button(name,()->showBulkTitle(title));b.setGravity(Gravity.BOTTOM|Gravity.START);b.setTypeface(Typeface.DEFAULT,Typeface.BOLD);b.setPadding(px(10),px(8),px(10),px(10));b.setMaxLines(4);b.setEllipsize(TextUtils.TruncateAt.END);
+        int split=name.indexOf('\n');if(split>=0){android.text.SpannableString label=new android.text.SpannableString(name);label.setSpan(new android.text.style.RelativeSizeSpan(.82f),split+1,name.length(),android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);label.setSpan(new android.text.style.ForegroundColorSpan(MUTED),split+1,name.length(),android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);b.setText(label);}
+        StateListDrawable bg=new StateListDrawable();bg.addState(new int[]{android.R.attr.state_focused},bulkCardBackground(title.category,true));bg.addState(new int[]{android.R.attr.state_pressed},bulkCardBackground(title.category,true));bg.addState(new int[]{},bulkCardBackground(title.category,false));b.setBackground(bg);
+        return b;
     }
     private void showBulkGroups(String category){
         final String p=profileState.active;final int rev=bulkRevision;
@@ -1575,11 +1590,11 @@ public class MainActivity extends Activity {
         }catch(Exception ex){handler.post(()->{if(bulkCurrent(p,rev)&&selectedTitle==e)message("Episódios indisponíveis.");});}});
     }
     private void showBulkTitle(BulkCatalog.Title t){
-        if(!bulkAvailable()||busy)return;final String p=profileState.active;final int rev=bulkRevision;
+        if(!bulkAvailable()||busy)return;final String p=profileState.active;final int rev=bulkRevision,ticket=bulkGeneration;
         bulkWorker.execute(()->{try{
             List<Integer> seasons=BulkCatalog.seasons(this,p,t.id);
             List<BulkCatalog.Item> items=seasons.size()==1&&seasons.get(0)==0?BulkCatalog.items(this,p,t.id,0,0,1):Collections.emptyList();
-            handler.post(()->{if(!bulkCurrent(p,rev))return;
+            handler.post(()->{if(ticket!=bulkGeneration||!bulkCurrent(p,rev))return;
                 if(!items.isEmpty()){chooseBulkItem(t,items.get(0));return;}
                 if(seasons.isEmpty()){message("Nenhuma fonte neste título.");return;}
                 if(seasons.size()==1){showBulkEpisodes(t,seasons.get(0),0);return;}
@@ -1589,10 +1604,10 @@ public class MainActivity extends Activity {
         }catch(Exception ex){handler.post(()->{if(bulkCurrent(p,rev))message("Não foi possível abrir o título.");});}});
     }
     private void showBulkEpisodes(BulkCatalog.Title t,int season,int offset){
-        final String p=profileState.active;final int rev=bulkRevision;
+        final String p=profileState.active;final int rev=bulkRevision,ticket=bulkGeneration;
         bulkWorker.execute(()->{try{
             List<BulkCatalog.Item> items=BulkCatalog.items(this,p,t.id,season,offset,BulkCatalog.PAGE+1);
-            handler.post(()->{if(!bulkCurrent(p,rev))return;
+            handler.post(()->{if(ticket!=bulkGeneration||!bulkCurrent(p,rev))return;
                 List<String> labels=new ArrayList<>();int n=Math.min(items.size(),BulkCatalog.PAGE);
                 if(offset>0)labels.add("‹ Página anterior");for(int i=0;i<n;i++)labels.add(items.get(i).label());if(items.size()>BulkCatalog.PAGE)labels.add("Próxima página ›");
                 new AlertDialog.Builder(this).setTitle(t.name+" · Temporada "+season).setItems(labels.toArray(new String[0]),(d,w)->{
@@ -1603,11 +1618,11 @@ public class MainActivity extends Activity {
         }catch(Exception ex){handler.post(()->{if(bulkCurrent(p,rev))message("Episódios indisponíveis.");});}});
     }
     private void chooseBulkItem(BulkCatalog.Title title,BulkCatalog.Item item){
-        if(!admin()||busy)return;final String p=profileState.active;final int rev=bulkRevision;
+        if(!admin()||busy)return;final String p=profileState.active;final int rev=bulkRevision,ticket=bulkGeneration;
         bulkWorker.execute(()->{try{
             LibraryCore.Entry chosen=item.entry(title);
-            handler.post(()->{if(!bulkCurrent(p,rev)||!admin()||busy)return;
-                LibraryCore.Entry actual=materializeBulk(chosen);if(actual!=null)openEntry(actual);
+            handler.post(()->{if(ticket!=bulkGeneration||!bulkCurrent(p,rev)||!admin()||busy)return;
+                LibraryCore.Entry actual=materializeBulk(chosen);if(actual!=null)openEntry(actual,"bulk:"+title.id);
             });
         }catch(Exception ex){handler.post(()->{if(bulkCurrent(p,rev))message("Fonte incompatível ou inválida.");});}});
     }
@@ -1768,7 +1783,7 @@ public class MainActivity extends Activity {
     }
     private void createPlayer(boolean allowHttp,boolean qa){
         allowHttpForCurrent=allowHttp;qaMode=qa;
-        DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setUserAgent("UltraCine-Android/0.96")
+        DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setUserAgent("UltraCine-Android/0.97")
             .setAllowCrossProtocolRedirects(false).setConnectTimeoutMs(10000).setReadTimeoutMs(15000);
         DefaultDataSource.Factory regular=new DefaultDataSource.Factory(this,http);
         ResolvingDataSource.Factory secure=new ResolvingDataSource.Factory(regular,spec->{

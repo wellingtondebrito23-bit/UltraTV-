@@ -795,6 +795,40 @@ public class PlaybackTest {
             }
         }finally{BulkCatalog.remove(ctx,profile);store.write(before);tmp.delete();}
     }
+
+    @Test public void globalImportedSearchAndTvFocusReturn() throws Exception {
+        android.content.Context ctx=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getTargetContext();
+        String profile=ProfileCore.OWNER;SecureLibrary store=new SecureLibrary(ctx);java.util.List<LibraryCore.Entry> before=store.read();
+        assertFalse(BulkCatalog.available(ctx,profile));java.io.File tmp=java.io.File.createTempFile("catalog-search-", ".sqlite",ctx.getCacheDir());
+        try{
+            try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(tmp,null)){
+                db.execSQL("PRAGMA user_version=1");db.execSQL("CREATE TABLE titles(id INTEGER PRIMARY KEY,category TEXT,group_name TEXT,title TEXT,sort_key TEXT,episode_count INT,season_count INT)");
+                db.execSQL("CREATE TABLE items(id INTEGER PRIMARY KEY,title_id INT,name TEXT,season INT,episode INT,url TEXT)");
+                db.execSQL("CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT)");db.execSQL("INSERT INTO meta VALUES('format','UltraCine-catalog-v1')");
+                db.execSQL("INSERT INTO titles VALUES(1,'Filmes','QA','Busca QA Aurora','busca qa aurora',1,0),(2,'Doramas','QA','Busca QA Aurora','busca qa aurora',1,1),(3,'Animes','QA','Outro título','outro titulo',1,1)");
+                db.execSQL("INSERT INTO items VALUES(1,1,'Busca QA Aurora',0,0,'https://example.test/aurora'),(2,2,'Busca QA Aurora',1,1,'https://example.test/aurora-dorama'),(3,3,'Outro título',1,1,'https://example.test/other')");
+            }
+            java.io.ByteArrayOutputStream raw=new java.io.ByteArrayOutputStream();
+            try(java.util.zip.ZipOutputStream zip=new java.util.zip.ZipOutputStream(raw);java.io.FileInputStream in=new java.io.FileInputStream(tmp)){
+                zip.putNextEntry(new java.util.zip.ZipEntry("catalog.sqlite"));byte[] bytes=new byte[8192];int n;while((n=in.read(bytes))!=-1)zip.write(bytes,0,n);zip.closeEntry();
+            }
+            BulkCatalog.install(ctx,profile,new java.io.ByteArrayInputStream(raw.toByteArray()));store.write(java.util.Collections.emptyList());
+            try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+                scenario.onActivity(a->{android.view.View root=a.getWindow().getDecorView();button(root,"Busca geral").performClick();findEdit(root).setText("Auróra");});
+                AtomicBoolean results=new AtomicBoolean(false);long end=SystemClock.elapsedRealtime()+8000;
+                while(SystemClock.elapsedRealtime()<end&&!results.get()){scenario.onActivity(a->{android.view.View root=a.getWindow().getDecorView();results.set(button(root,"Busca QA Aurora\nFilmes")!=null&&button(root,"Busca QA Aurora\n1 temp. · 1 ep.\nDoramas")!=null&&!containsText(root,"Outro título"));});if(!results.get())SystemClock.sleep(100);}
+                assertTrue("Busca global não apresentou resultados de categorias diferentes",results.get());
+                scenario.onActivity(a->{android.view.View root=a.getWindow().getDecorView();android.widget.Button film=button(root,"Busca QA Aurora\nFilmes");focusIfTv(a,film);film.performClick();});
+                AtomicBoolean details=new AtomicBoolean(false);end=SystemClock.elapsedRealtime()+8000;
+                while(SystemClock.elapsedRealtime()<end&&!details.get()){scenario.onActivity(a->{android.view.View root=a.getWindow().getDecorView();details.set(button(root,"Assistir")!=null&&a.qaCatalogOnly());});if(!details.get())SystemClock.sleep(100);}
+                assertTrue("Detalhes do filme não abriram",details.get());
+                scenario.onActivity(a->a.onBackPressed());
+                AtomicBoolean returned=new AtomicBoolean(false);end=SystemClock.elapsedRealtime()+8000;
+                while(SystemClock.elapsedRealtime()<end&&!returned.get()){scenario.onActivity(a->{android.view.View root=a.getWindow().getDecorView();android.widget.Button film=button(root,"Busca QA Aurora\nFilmes");returned.set(film!=null&&(!tv(a)||film.isFocused())&&"Auróra".contentEquals(findEdit(root).getText())&&a.qaCatalogOnly());});if(!returned.get())SystemClock.sleep(100);}
+                assertTrue("Busca ou foco não retornaram ao resultado",returned.get());
+            }
+        }finally{BulkCatalog.remove(ctx,profile);store.write(before);tmp.delete();}
+    }
     @Test public void decodeMp4(){decodeAndAdvance(0);}
     @Test public void decodeHls(){decodeAndAdvance(1);}
     @Test public void decodeDash(){decodeAndAdvance(2);}

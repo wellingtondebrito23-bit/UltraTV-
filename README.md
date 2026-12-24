@@ -1,4 +1,11 @@
-# UltraCine Android / Android TV 0.96-alpha
+# UltraCine Android / Android TV 0.97-alpha
+
+## Revisão 0.97 — busca geral e navegação visual
+- A lupa pesquisa também o índice completo de todas as categorias importadas, por nome normalizado; resultados identificam a categoria e evitam repetir fontes já materializadas.
+- Cartões locais com gradientes por categoria, borda de foco e hierarquia de títulos; sem apresentar capas ou sinopses fictícias.
+- Ao sair de detalhes abertos pelo índice, restaura consulta e foco do cartão na TV após carregar resultados. Respostas assíncronas de telas antigas são descartadas.
+- Teste instrumentado adicional abre busca com acento, encontra resultados de categorias diferentes, abre detalhes sem reprodução e confere retorno do foco e da pesquisa.
+
 
 ## Revisão 0.96 — continuidade de episódios
 - O player consulta o catálogo local em segundo plano pela fonte exata e classificação; não depende de cinco episódios pré-materializados. Só salva a próxima fonte na biblioteca quando selecionada e mantém histórico/favoritos.
