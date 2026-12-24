@@ -329,8 +329,19 @@ public class MainActivity extends Activity {
         });
         handler.postDelayed(heartbeat,2000);
         if(saved==null)handleSharedCatalog(getIntent());
+        maybeInstallBundledCatalog();
     }
     @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);handleSharedCatalog(intent);}
+    private void maybeInstallBundledCatalog(){
+        if(!profilesReadable||!writable||!ProfileCore.OWNER.equals(profileState.active)||profileState.restricted()||busy||offeredCatalogImport!=null||BulkCatalog.bundledHandled(this))return;
+        boolean present=false;try{String[] files=getAssets().list("ultracine-private");if(files!=null)for(String f:files)if("catalog.ucatalog".equals(f))present=true;}catch(IOException ignored){}
+        if(!present)return;
+        final String p=profileState.active;busy=true;bundledLoading=true;render();message("Preparando seu catálogo privado…");
+        worker.execute(()->{try{
+            BulkCatalog.Stats st;try(InputStream in=getAssets().open(BulkCatalog.BUNDLE_ASSET)){st=BulkCatalog.installBundled(this,p,in);}
+            handler.post(()->{if(isDestroyed())return;busy=false;bundledLoading=false;if(st!=null){bulkRevision++;if(!fullscreen&&!pipMode)render();message("Catálogo privado pronto: "+st.titles+" títulos.");}else if(!fullscreen&&!pipMode)render();});
+        }catch(Exception ex){handler.post(()->{if(isDestroyed())return;busy=false;bundledLoading=false;if(!fullscreen&&!pipMode)render();message("Não foi possível preparar o catálogo privado. Use a importação manual; seus dados anteriores foram preservados.");});}});
+    }
 
     private float dp(float n){return n*getResources().getDisplayMetrics().density;}
     private int px(float n){return Math.round(dp(n));}
@@ -1268,7 +1279,8 @@ public class MainActivity extends Activity {
         LinearLayout actions=horizontal();copy.addView(actions,new LinearLayout.LayoutParams(-1,-2));
         add(actions,anchor(primaryButton("Assistir",()->choose(e)),"home:play"));add(actions,anchor(button("Detalhes",()->openEntry(e)),"home:detail"));
     }
-    private boolean offerCatalogSetup(){return profilesReadable&&writable&&ProfileCore.mayManageSources(profileState)&&!bulkAvailable();}
+    private boolean bundledLoading=false;
+    private boolean offerCatalogSetup(){return !bundledLoading&&profilesReadable&&writable&&ProfileCore.mayManageSources(profileState)&&!bulkAvailable();}
     private void renderCatalogSetup(){
         LinearLayout notice=new LinearLayout(this);notice.setOrientation(LinearLayout.VERTICAL);notice.setPadding(px(12),px(9),px(12),px(9));notice.setBackground(glass(0xff172638,0xff42566d,1,11));
         LinearLayout.LayoutParams np=new LinearLayout.LayoutParams(-1,-2);np.setMargins(px(4),px(4),px(4),px(9));catalog.addView(notice,np);
@@ -1278,7 +1290,7 @@ public class MainActivity extends Activity {
     }
     private void renderHome(){
         List<LibraryCore.Entry> resume=OnDemandCore.resume(entries,8),suggested=OnDemandCore.suggested(entries,12),recent=OnDemandCore.recent(entries,8);
-        boolean imported=bulkAvailable();if(offerCatalogSetup())renderCatalogSetup();LibraryCore.Entry feature=imported?null:OnDemandCore.featured(entries);
+        boolean imported=bulkAvailable();if(bundledLoading)catalog.addView(text("Preparando seu catálogo privado…",16,ACCENT,true));else if(offerCatalogSetup())renderCatalogSetup();LibraryCore.Entry feature=imported?null:OnDemandCore.featured(entries);
         recent.removeIf(resume::contains);suggested.removeIf(e->resume.contains(e)||recent.contains(e)||(imported&&BulkCatalog.imported(e)));
         if(feature!=null&&!resume.contains(feature)&&!recent.contains(feature)){homeFeature(feature);suggested.remove(feature);}
         if(!resume.isEmpty()){homeShelf("Continuar assistindo",resume,true);if(OnDemandCore.resume(entries,9).size()>8)add(catalog,button("Ver todos em andamento",()->select("Continuar")));}

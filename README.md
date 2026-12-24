@@ -233,3 +233,6 @@ Não há APK para Tizen (Samsung), webOS (LG) ou iOS. Não há catálogo ilimita
 ## 1.00 RC5 — catálogo do usuário visível e importação direta
 - Início, Filmes, Séries e demais categorias mostram ação Importar meu catálogo quando o perfil administrador ainda não importou .ucatalog. O aviso desaparece após importação válida. Títulos do catálogo importado passam à frente das fontes de demonstração nas categorias, e a contagem persistente é exibida sem confundir paginação com quantidade total.
 - O arquivo fornecido pelo usuário permanece privado e separado do APK/repositório. Para ver o catálogo, importa-se o arquivo local uma vez na instalação. Não há download automático nem acesso à transmissão durante importação.
+
+## 1.00 RC6 — edição privada opcional, sem dados no repositório
+- Um APK privado pode conter o asset ultracine-private/catalog.ucatalog, carregado uma vez no perfil titular, localmente e sem consultar as transmissões. Sem esse asset, a versão pública mantém importação manual. Não se substitui catálogo já existente nem se reinstala um catálogo apagado voluntariamente após a primeira importação. O arquivo real nunca entra na branch ou no CI; os testes usam apenas uma base sintética.

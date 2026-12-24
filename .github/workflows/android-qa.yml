@@ -101,12 +101,42 @@ jobs:
           fi
       - uses: actions/upload-artifact@v4
         with:
-          name: UltraCine-1.00-RC5-qa-debug
+          name: UltraCine-1.00-RC6-qa-debug
           path: |
             app/build/outputs/apk/debug/app-debug.apk
             app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
           if-no-files-found: error
           retention-days: 7
+      - name: Preparar ferramenta local de assinatura QA (biblioteca Apache 2.0)
+        run: |
+          set -euo pipefail
+          mkdir -p build/signing-helper
+          jar=$(find "$HOME/.gradle/caches/modules-2/files-2.1/com.android.tools.build/apksig/8.7.3" -name 'apksig-8.7.3.jar' -print -quit)
+          test -s "$jar"
+          cp "$jar" build/signing-helper/apksig.jar
+          javac -cp build/signing-helper/apksig.jar -d build/signing-helper scripts/PrivateApkSigner.java
+          cp /usr/share/common-licenses/Apache-2.0 build/signing-helper/LICENSE.txt
+          (cd build/signing-helper && sha256sum apksig.jar PrivateApkSigner.class > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: UltraCine-RC6-Local-Signing-Helper
+          path: build/signing-helper/
+          retention-days: 7
+          if-no-files-found: error
+      - name: Compilar somente catálogo integrado sintético
+        run: |
+          set -euo pipefail
+          python3 scripts/make-bundled-qa-fixture.py
+          gradle --no-daemon --max-workers=2 :app:assembleDebug
+          mkdir -p build/bundled-qa
+          cp app/build/outputs/apk/debug/app-debug.apk build/bundled-qa/synthetic-bundled.apk
+          rm -f app/src/main/assets/ultracine-private/catalog.ucatalog
+      - uses: actions/upload-artifact@v4
+        with:
+          name: UltraCine-RC6-Synthetic-Bundled-QA
+          path: build/bundled-qa/synthetic-bundled.apk
+          retention-days: 7
+          if-no-files-found: error
   mobile:
     needs: compile
     runs-on: ubuntu-24.04
@@ -118,8 +148,12 @@ jobs:
           packages: platform-tools
       - uses: actions/download-artifact@v4
         with:
-          name: UltraCine-1.00-RC5-qa-debug
+          name: UltraCine-1.00-RC6-qa-debug
           path: build/mobile-fixture
+      - uses: actions/download-artifact@v4
+        with:
+          name: UltraCine-RC6-Synthetic-Bundled-QA
+          path: build/bundled-qa
       - name: Arquivo de referência RC2 (migração não destrutiva)
         uses: actions/download-artifact@v4
         with:
@@ -146,7 +180,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: UltraCine-1.00-RC5-Capturas-Android
+          name: UltraCine-1.00-RC6-Capturas-Android
           path: build/mobile-preview/*.png
           if-no-files-found: ignore
           retention-days: 7
@@ -154,7 +188,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: UltraCine-1.00-RC5-Android-QA-report
+          name: UltraCine-1.00-RC6-Android-QA-report
           path: build/mobile-report/
           if-no-files-found: ignore
           retention-days: 7
@@ -169,8 +203,12 @@ jobs:
           packages: platform-tools
       - uses: actions/download-artifact@v4
         with:
-          name: UltraCine-1.00-RC5-qa-debug
+          name: UltraCine-1.00-RC6-qa-debug
           path: build/tv-fixture
+      - uses: actions/download-artifact@v4
+        with:
+          name: UltraCine-RC6-Synthetic-Bundled-QA
+          path: build/bundled-qa
       - name: Arquivo de referência RC2 (migração não destrutiva)
         uses: actions/download-artifact@v4
         with:
@@ -198,7 +236,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: UltraCine-1.00-RC5-Android-TV-report
+          name: UltraCine-1.00-RC6-Android-TV-report
           path: build/tv-report/
           if-no-files-found: ignore
           retention-days: 7

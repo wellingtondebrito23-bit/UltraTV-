@@ -112,7 +112,7 @@ public final class BulkCatalog {
         }catch(RuntimeException e){throw new IOException("Catálogo inválido",e);}
     }
     /** Atomic replacement after validating a single ZIP member; raw URLs are never logged. */
-    public static Stats install(Context c,String profile,InputStream source)throws IOException{
+    public static synchronized Stats install(Context c,String profile,InputStream source)throws IOException{
         File dst=file(c,profile),tmp=File.createTempFile("ucatalog-",".tmp",c.getNoBackupFilesDir());
         try{
             try(ZipInputStream zip=new ZipInputStream(new BufferedInputStream(source))){
@@ -127,6 +127,17 @@ public final class BulkCatalog {
             if(!tmp.renameTo(dst))throw new IOException("Falha ao instalar");
             return stats;
         }finally{if(tmp.exists())tmp.delete();}
+    }
+    private static final String BUNDLE_PREF="private_catalog_bootstrap_v1";
+    public static final String BUNDLE_ASSET="ultracine-private/catalog.ucatalog";
+    public static boolean bundledHandled(Context c){return c.getSharedPreferences(BUNDLE_PREF,Context.MODE_PRIVATE).getBoolean("handled",false);}
+    /** Optional embedded catalog is only installed once, for the owner and never over a catalog already present. */
+    public static synchronized Stats installBundled(Context c,String profile,InputStream source)throws IOException{
+        if(!ProfileCore.OWNER.equals(profile)||bundledHandled(c))return null;
+        if(available(c,profile)){c.getSharedPreferences(BUNDLE_PREF,Context.MODE_PRIVATE).edit().putBoolean("handled",true).commit();return null;}
+        Stats stats=install(c,profile,source);
+        c.getSharedPreferences(BUNDLE_PREF,Context.MODE_PRIVATE).edit().putBoolean("handled",true).commit();
+        return stats;
     }
     private static String like(String input){return "%"+LibraryCore.normalize(input).replace("\\","\\\\").replace("%","\\%").replace("_","\\_")+"%";}
     public static List<Title> search(Context c,String profile,String category,String query,int offset,int limit){return search(c,profile,category,null,query,offset,limit);}
