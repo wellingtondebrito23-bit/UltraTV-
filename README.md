@@ -1,3 +1,9 @@
+# UltraCine 1.00 RC1 — stress QA adicional (sem alteração no APK de referência)
+
+- A instrumentação agora gera catálogo fictício de 73.304 títulos e 360.494 fontes, com distribuição de categorias equivalente ao volume local. Nenhum endereço real é usado.
+- Verifica instalação, paginação de 72 resultados, categorias, busca com acento, próximo episódio, isolamento de perfis e rejeição atômica de arquivo inválido. Registra tempos medidos, sem prometer limites universais.
+- Backups cifrados portáteis preservam fontes, favoritos e posição. O histórico de datas/duração permanece local por desenho e o .ucatalog precisa ser reimportado em cada instalação de QA isolada.
+
 # UltraCine 1.00 RC1 — homologação
 
 - Navegação móvel adaptativa, sem esconder categorias: 2, 3 ou 6 colunas conforme espaço e escala de texto. Barra horizontal de Android TV preservada.

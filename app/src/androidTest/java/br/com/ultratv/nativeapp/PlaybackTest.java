@@ -858,6 +858,59 @@ public class PlaybackTest {
             scenario.onActivity(a->{assertTrue(a.qaFirstFrameMs()>=0);android.util.Log.i("UltraCineQA","QA_STARTUP auto_ms="+baseline.get()+" quick_ms="+a.qaFirstFrameMs()+" buffer_ms="+a.qaStartupBuffer());});
         }finally{PlaybackTuning.save(ctx,old);}
     }
+    @Test public void catalogScaleAndAtomicReplacement() throws Exception{
+        android.content.Context ctx=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getTargetContext();
+        String profile="qa-scale-"+java.util.UUID.randomUUID(),other="qa-isolated-"+java.util.UUID.randomUUID();
+        java.io.File dbFile=java.io.File.createTempFile("uc-scale-", ".sqlite",ctx.getCacheDir()),zipFile=java.io.File.createTempFile("uc-scale-", ".zip",ctx.getCacheDir());
+        try{
+            try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(dbFile,null)){
+                db.execSQL("PRAGMA user_version=1");
+                db.beginTransaction();
+                try{
+                    db.execSQL("CREATE TABLE titles(id INTEGER PRIMARY KEY,category TEXT NOT NULL,group_name TEXT NOT NULL,title TEXT NOT NULL,sort_key TEXT NOT NULL,episode_count INTEGER NOT NULL,season_count INTEGER NOT NULL)");
+                    db.execSQL("CREATE TABLE items(id INTEGER PRIMARY KEY,title_id INTEGER NOT NULL,name TEXT NOT NULL,season INTEGER NOT NULL,episode INTEGER NOT NULL,url TEXT NOT NULL)");
+                    db.execSQL("CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT NOT NULL)");
+                    db.execSQL("INSERT INTO meta VALUES('format','UltraCine-catalog-v1')");
+                    db.execSQL("WITH RECURSIVE seq(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM seq WHERE x<73304) INSERT INTO titles SELECT x,CASE WHEN x<=61732 THEN 'Filmes' WHEN x<=69469 THEN 'Séries' WHEN x<=71873 THEN 'Infantil' WHEN x<=72156 THEN 'Animes' ELSE 'Doramas' END,printf('QA %02d',x%12),printf('Título QA %06d',x),printf('titulo qa %06d',x),CASE WHEN x<=61732 THEN 1 WHEN x<=71194 THEN 26 ELSE 25 END,CASE WHEN x<=61732 THEN 0 ELSE 1 END FROM seq");
+                    db.execSQL("WITH RECURSIVE ep(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM ep WHERE n<26) INSERT INTO items SELECT (t.id-1)*26+ep.n,t.id,t.title,CASE WHEN t.season_count=0 THEN 0 ELSE 1 END,CASE WHEN t.season_count=0 THEN 0 ELSE ep.n END,printf('https://example.test/qa/%d/%d.mp4',t.id,ep.n) FROM titles t CROSS JOIN ep WHERE ep.n<=t.episode_count");
+                    db.execSQL("CREATE INDEX titles_category_sort ON titles(category,sort_key,id)");
+                    db.execSQL("CREATE INDEX titles_sort ON titles(sort_key,id)");
+                    db.execSQL("CREATE INDEX titles_category_group ON titles(category,group_name)");
+                    db.execSQL("CREATE INDEX items_title_season ON items(title_id,season,episode,id)");
+                    db.setTransactionSuccessful();
+                }finally{db.endTransaction();}
+            }
+            try(java.util.zip.ZipOutputStream zip=new java.util.zip.ZipOutputStream(new java.io.BufferedOutputStream(new java.io.FileOutputStream(zipFile)));java.io.InputStream in=new java.io.BufferedInputStream(new java.io.FileInputStream(dbFile))){
+                zip.putNextEntry(new java.util.zip.ZipEntry("catalog.sqlite"));byte[] chunks=new byte[65536];int n;while((n=in.read(chunks))!=-1)zip.write(chunks,0,n);zip.closeEntry();
+            }
+            long started=SystemClock.elapsedRealtime();
+            BulkCatalog.Stats stats;
+            try(java.io.InputStream in=new java.io.FileInputStream(zipFile)){stats=BulkCatalog.install(ctx,profile,in);}
+            long importMs=SystemClock.elapsedRealtime()-started;assertEquals(73304,stats.titles);assertEquals(360494,stats.items);
+            assertTrue(BulkCatalog.available(ctx,profile));assertFalse(BulkCatalog.available(ctx,other));
+            started=SystemClock.elapsedRealtime();
+            java.util.List<BulkCatalog.Title> p1=BulkCatalog.search(ctx,profile,"Filmes","",0,36),p2=BulkCatalog.search(ctx,profile,"Filmes","",36,36);
+            long pagesMs=SystemClock.elapsedRealtime()-started;assertEquals(36,p1.size());assertEquals(36,p2.size());
+            java.util.HashSet<Long> keys=new java.util.HashSet<>();for(BulkCatalog.Title t:p1){assertNotNull(t.artworkId);assertTrue(keys.add(t.id));}for(BulkCatalog.Title t:p2)assertTrue(keys.add(t.id));
+            int totalGroups=0;for(BulkCatalog.Group g:BulkCatalog.groups(ctx,profile,"Filmes"))totalGroups+=g.count;assertEquals(61732,totalGroups);
+            assertEquals(10,BulkCatalog.suggestions(ctx,profile).size());
+            started=SystemClock.elapsedRealtime();
+            java.util.List<BulkCatalog.Title> search=BulkCatalog.search(ctx,profile,"Séries","TÍTULO QA 069469",0,37);
+            long queryMs=SystemClock.elapsedRealtime()-started;assertEquals(1,search.size());BulkCatalog.Title title=search.get(0);assertEquals(69469L,title.id);
+            assertEquals(26,title.items);assertEquals(1,title.seasons);
+            java.util.List<BulkCatalog.Item> episodes=BulkCatalog.items(ctx,profile,title.id,1,0,37);
+            assertEquals(26,episodes.size());assertEquals(java.util.Collections.singletonList(1),BulkCatalog.seasons(ctx,profile,title.id));
+            started=SystemClock.elapsedRealtime();
+            LibraryCore.Entry next=BulkCatalog.nextEpisode(ctx,profile,episodes.get(0).entry(title));
+            long nextMs=SystemClock.elapsedRealtime()-started;assertNotNull(next);assertEquals(episodes.get(1).entry(title).url,next.url);
+            assertNull(BulkCatalog.nextEpisode(ctx,profile,episodes.get(25).entry(title)));
+            try{BulkCatalog.install(ctx,profile,new java.io.ByteArrayInputStream(new byte[]{0,1,2,3}));fail("Importação inválida aceita");}catch(java.io.IOException expected){}
+            assertTrue(BulkCatalog.available(ctx,profile));assertEquals(title.id,BulkCatalog.search(ctx,profile,"Séries","TÍTULO QA 069469",0,1).get(0).id);
+            android.util.Log.i("UltraCineQA","QA_CATALOG_SCALE titles="+stats.titles+" items="+stats.items+" import_ms="+importMs+" two_pages_ms="+pagesMs+" search_ms="+queryMs+" next_ms="+nextMs+" atomic_reject=true");
+        }finally{
+            BulkCatalog.remove(ctx,profile);BulkCatalog.remove(ctx,other);dbFile.delete();zipFile.delete();
+        }
+    }
     @Test public void decodeMp4(){decodeAndAdvance(0);}
     @Test public void decodeHls(){decodeAndAdvance(1);}
     @Test public void decodeDash(){decodeAndAdvance(2);}
