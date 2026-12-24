@@ -858,6 +858,77 @@ public class PlaybackTest {
             scenario.onActivity(a->{assertTrue(a.qaFirstFrameMs()>=0);android.util.Log.i("UltraCineQA","QA_STARTUP auto_ms="+baseline.get()+" quick_ms="+a.qaFirstFrameMs()+" buffer_ms="+a.qaStartupBuffer());});
         }finally{PlaybackTuning.save(ctx,old);}
     }
+    @Test public void sharedCatalogConfirmationAndAtomicImport() throws Exception {
+        org.junit.Assume.assumeTrue(android.os.Build.VERSION.SDK_INT>=29);
+        android.content.Context ctx=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getTargetContext();
+        String profile=ProfileCore.OWNER;
+        assertFalse(BulkCatalog.available(ctx,profile));
+        java.io.File tmp=java.io.File.createTempFile("share-catalog-", ".sqlite",ctx.getCacheDir());
+        android.content.ContentResolver cr=ctx.getContentResolver();
+        java.util.List<android.net.Uri> media=new java.util.ArrayList<>();
+        try{
+            try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(tmp,null)){
+                db.execSQL("PRAGMA user_version=1");
+                db.execSQL("CREATE TABLE titles(id INTEGER PRIMARY KEY,category TEXT,group_name TEXT,title TEXT,sort_key TEXT,episode_count INT,season_count INT)");
+                db.execSQL("CREATE TABLE items(id INTEGER PRIMARY KEY,title_id INT,name TEXT,season INT,episode INT,url TEXT)");
+                db.execSQL("CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT)");
+                db.execSQL("INSERT INTO meta VALUES('format','UltraCine-catalog-v1')");
+                db.execSQL("INSERT INTO titles VALUES(1,'Filmes','QA','Compartilhamento QA','compartilhamento qa',1,0)");
+                db.execSQL("INSERT INTO items VALUES(1,1,'Compartilhamento QA',0,0,'https://example.test/shared-fixture')");
+            }
+            java.io.ByteArrayOutputStream raw=new java.io.ByteArrayOutputStream();
+            try(java.util.zip.ZipOutputStream zip=new java.util.zip.ZipOutputStream(raw);java.io.FileInputStream in=new java.io.FileInputStream(tmp)){
+                zip.putNextEntry(new java.util.zip.ZipEntry("catalog.sqlite"));byte[] bytes=new byte[8192];int n;while((n=in.read(bytes))!=-1)zip.write(bytes,0,n);zip.closeEntry();
+            }
+            String[] names={"fixture.ucatalog","not-catalog.zip","bad.ucatalog"};
+            for(int n=0;n<names.length;n++){
+                android.content.ContentValues v=new android.content.ContentValues();
+                v.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME,names[n]);
+                v.put(android.provider.MediaStore.MediaColumns.MIME_TYPE,"application/octet-stream");
+                v.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH,"Download/UltraCineQA");
+                v.put(android.provider.MediaStore.MediaColumns.IS_PENDING,1);
+                android.net.Uri uri=cr.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI,v);
+                assertNotNull(uri);media.add(uri);
+                try(java.io.OutputStream out=cr.openOutputStream(uri)){assertNotNull(out);out.write(n==2?new byte[]{0,1,2,3}:raw.toByteArray());}
+                v.clear();v.put(android.provider.MediaStore.MediaColumns.IS_PENDING,0);cr.update(uri,v,null,null);
+            }
+            android.content.Intent share=new android.content.Intent(android.content.Intent.ACTION_SEND).setType("application/octet-stream")
+                .putExtra(android.content.Intent.EXTRA_STREAM,media.get(0)).setPackage(ctx.getPackageName()).addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            assertNotNull("Compartilhamento deve aparecer no sistema",share.resolveActivity(ctx.getPackageManager()));
+            share.setClass(ctx,MainActivity.class);
+            try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(share)){
+                scenario.onActivity(a->{assertTrue(a.qaCatalogImportOffered());assertFalse(BulkCatalog.available(ctx,profile));a.qaConfirmSharedCatalog(false);});
+                awaitSharedCatalogIdle(scenario);assertFalse(BulkCatalog.available(ctx,profile));
+                scenario.onActivity(a->{a.onNewIntent(new android.content.Intent(android.content.Intent.ACTION_VIEW).setDataAndType(android.net.Uri.parse("https://example.test/no"),"application/vnd.ultracine.catalog"));assertFalse(a.qaCatalogImportOffered());});
+                scenario.onActivity(a->{a.onNewIntent(share);assertTrue(a.qaCatalogImportOffered());a.qaConfirmSharedCatalog(true);});
+                awaitSharedCatalogIdle(scenario);
+                assertEquals("Compartilhamento QA",BulkCatalog.search(ctx,profile,"Filmes","",0,1).get(0).name);
+                for(int n=1;n<media.size();n++){
+                    final android.net.Uri uri=media.get(n);
+                    final android.content.Intent invalid=new android.content.Intent(android.content.Intent.ACTION_SEND).setType("application/octet-stream").putExtra(android.content.Intent.EXTRA_STREAM,uri);
+                    scenario.onActivity(a->{a.onNewIntent(invalid);assertTrue(a.qaCatalogImportOffered());a.qaConfirmSharedCatalog(true);});
+                    awaitSharedCatalogIdle(scenario);
+                    assertEquals("Catálogo anterior preservado","Compartilhamento QA",BulkCatalog.search(ctx,profile,"Filmes","",0,1).get(0).name);
+                }
+                android.content.Intent view=new android.content.Intent(android.content.Intent.ACTION_VIEW).setDataAndType(media.get(0),"application/vnd.ultracine.catalog").setPackage(ctx.getPackageName());
+                assertNotNull("Abertura direta MIME próprio",view.resolveActivity(ctx.getPackageManager()));
+                scenario.onActivity(a->{a.onNewIntent(view);assertTrue(a.qaCatalogImportOffered());a.qaConfirmSharedCatalog(false);});
+                awaitSharedCatalogIdle(scenario);
+                android.util.Log.i("UltraCineQA","QA_CATALOG_SHARE confirm=true cancel=true invalid_preserved=true content_only=true");
+            }
+        }finally{
+            BulkCatalog.remove(ctx,profile);tmp.delete();
+            for(android.net.Uri uri:media)try{cr.delete(uri,null,null);}catch(Exception ignored){}
+        }
+    }
+    private void awaitSharedCatalogIdle(ActivityScenario<MainActivity> scenario){
+        AtomicBoolean idle=new AtomicBoolean(false);long until=SystemClock.elapsedRealtime()+12000;
+        while(SystemClock.elapsedRealtime()<until&&!idle.get()){
+            scenario.onActivity(a->idle.set(!a.qaCatalogImportBusy()&&!a.qaCatalogImportOffered()));
+            if(!idle.get())SystemClock.sleep(100);
+        }
+        assertTrue("Importação compartilhada não terminou",idle.get());
+    }
     @Test public void catalogScaleAndAtomicReplacement() throws Exception{
         android.content.Context ctx=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getTargetContext();
         String profile="qa-scale-"+java.util.UUID.randomUUID(),other="qa-isolated-"+java.util.UUID.randomUUID();

@@ -7,11 +7,12 @@ adb install -r build/mobile-fixture/androidTest/debug/app-debug-androidTest.apk
 adb shell pm list features | tee build/mobile-report/features.txt
 adb logcat -c
 adb shell am instrument -w -r br.com.ultratv.nativeapp.qa100.test/androidx.test.runner.AndroidJUnitRunner | tee build/mobile-report/instrumentation.txt
-grep -Eq 'OK \(37 tests\)' build/mobile-report/instrumentation.txt
+grep -Eq 'OK \(38 tests\)' build/mobile-report/instrumentation.txt
 ! grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' build/mobile-report/instrumentation.txt
 adb logcat -d -s 'UltraCineQA:I' '*:S' > build/mobile-report/startup.txt
 grep -Eq 'QA_STARTUP auto_ms=[0-9]+ quick_ms=[0-9]+ buffer_ms=(750|1000)' build/mobile-report/startup.txt
 grep -Eq 'QA_CATALOG_SCALE titles=73304 items=360494 import_ms=[0-9]+ two_pages_ms=[0-9]+ search_ms=[0-9]+ next_ms=[0-9]+ atomic_reject=true' build/mobile-report/startup.txt
+grep -Eq 'QA_CATALOG_SHARE confirm=true cancel=true invalid_preserved=true content_only=true' build/mobile-report/startup.txt
 adb pull /sdcard/Android/data/br.com.ultratv.nativeapp.qa100/files/epg-qa.png build/mobile-report/epg-qa.png || true
 
 for capture in catalogo-sem-player-qa player-apos-clique-qa catalogo-apos-parar-qa; do

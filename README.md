@@ -215,3 +215,7 @@ Não há APK para Tizen (Samsung), webOS (LG) ou iOS. Não há catálogo ilimita
 - Diagnóstico local com tempo até primeira imagem, estimativa de banda e quadros descartados; fallback de decodificador quando suportado.
 - Sessão de mídia para teclas e controles do Android enquanto o player está ativo; pausa em segundo plano preservada.
 - Recursos dependentes do provedor/hardware (DVR, HDR/4K/HEVC, Cast, marcações de introdução, prévias de cenas) exigem fontes e dispositivos compatíveis. Não promete disponibilidade destes recursos em qualquer mídia. 
+
+## 1.00 RC2 QA — importação Android TV
+- Se o seletor OPEN_DOCUMENT não estiver disponível, tenta GET_CONTENT. Também aceita compartilhamento explícito de arquivo `.ucatalog` pelo gerenciador de arquivos (MIME próprio ou ZIP/binário com nome `.ucatalog`). A confirmação do perfil administrador é obrigatória; apenas URIs content:// são aceitas; nenhuma mídia é acessada. O catálogo anterior permanece se a validação falhar. O painel principal não muda.
+- Mantido o ID QA100 para continuidade de testes; builds assinados com chaves de depuração diferentes podem exigir instalação limpa. Não é uma assinatura oficial.

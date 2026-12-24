@@ -100,6 +100,7 @@ public class MainActivity extends Activity {
     private ProfileCore.State profileState=ProfileCore.initial();
     private boolean profilesReadable=true,switchingProfile=false;
     private String pendingPickerProfile=null;
+    private AlertDialog offeredCatalogImport;
     private String largeCategory=null,largeQuery=null;private boolean largeAllowHttp=false;
     private TextView profileName;
     private GuideCore.Guide guide=GuideCore.empty();
@@ -327,7 +328,9 @@ public class MainActivity extends Activity {
             });}catch(Exception ex){runOnUiThread(()->{if(!isDestroyed())message("Não foi possível abrir o guia local. Importe outro arquivo; sua biblioteca foi preservada.");});}
         });
         handler.postDelayed(heartbeat,2000);
+        if(saved==null)handleSharedCatalog(getIntent());
     }
+    @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);handleSharedCatalog(intent);}
 
     private float dp(float n){return n*getResources().getDisplayMetrics().density;}
     private int px(float n){return Math.round(dp(n));}
@@ -716,7 +719,7 @@ public class MainActivity extends Activity {
     private boolean profileReady(){
         if(!profilesReadable){message("Perfis indisponíveis; seus dados foram preservados.");return false;}
         if(Build.VERSION.SDK_INT<26){message("Perfis protegidos exigem Android 8 ou superior.");return false;}
-        if(busy||pendingBackupPass!=null||pendingPickerProfile!=null){message("Conclua a operação em andamento.");return false;}
+        if(busy||pendingBackupPass!=null||pendingPickerProfile!=null||offeredCatalogImport!=null){message("Conclua a operação em andamento.");return false;}
         return true;
     }
     private void profileMenu(){
@@ -1655,18 +1658,66 @@ public class MainActivity extends Activity {
             });
         }catch(Exception ex){handler.post(()->{if(bulkCurrent(p,rev))message("Fonte incompatível ou inválida.");});}});
     }
+    private static final String CATALOG_MIME="application/vnd.ultracine.catalog";
+    private static boolean catalogContentUri(Uri uri){return uri!=null&&"content".equals(uri.getScheme())&&uri.getAuthority()!=null&&!uri.getAuthority().isEmpty();}
     private void bulkImportDialog(){
-        if(!admin()||busy)return;
-        new AlertDialog.Builder(this).setTitle("Importar catálogo UltraCine").setMessage("Selecione um arquivo .ucatalog de fontes autorizadas. O catálogo fica no armazenamento privado do perfil, sem sincronização. Endereços HTTP não são criptografados e exigem confirmação de reprodução. A biblioteca e os favoritos serão preservados.")
-        .setPositiveButton("Escolher arquivo",(d,w)->{try{pendingPickerProfile=profileState.active;Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("*/*");startActivityForResult(i,BULK_PICK);}catch(ActivityNotFoundException ex){pendingPickerProfile=null;message("Seletor de arquivos indisponível no aparelho.");}}).setNegativeButton("Cancelar",null).show();
+        if(!admin()||busy||pendingPickerProfile!=null||offeredCatalogImport!=null)return;
+        new AlertDialog.Builder(this).setTitle("Importar catálogo UltraCine").setMessage("Selecione um arquivo .ucatalog de fontes autorizadas. Se a TV não tiver seletor de arquivos, compartilhe o arquivo .ucatalog pelo gerenciador de arquivos e escolha UltraCine. O catálogo fica privado no perfil, sem sincronização. HTTP exige confirmação de reprodução. A biblioteca e os favoritos serão preservados.")
+        .setPositiveButton("Escolher arquivo",(d,w)->chooseBulkFile()).setNegativeButton("Cancelar",null).show();
     }
-    private void importBulk(Uri uri){
+    private void chooseBulkFile(){
+        if(!admin()||busy||pendingPickerProfile!=null||offeredCatalogImport!=null)return;
+        pendingPickerProfile=profileState.active;
+        for(String action:new String[]{Intent.ACTION_OPEN_DOCUMENT,Intent.ACTION_GET_CONTENT}){
+            try{
+                Intent i=new Intent(action);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("*/*");
+                startActivityForResult(i,BULK_PICK);return;
+            }catch(ActivityNotFoundException|SecurityException ignored){}
+        }
+        pendingPickerProfile=null;
+        message("Sem seletor de arquivos. Compartilhe o .ucatalog de um gerenciador de arquivos para UltraCine.");
+    }
+    private void handleSharedCatalog(Intent intent){
+        if(intent==null)return;
+        String action=intent.getAction(),type=intent.getType();
+        if(!Intent.ACTION_SEND.equals(action)&&!Intent.ACTION_VIEW.equals(action))return;
+        boolean custom=CATALOG_MIME.equals(type);
+        if(!custom&&(!Intent.ACTION_SEND.equals(action)||!("application/zip".equals(type)||"application/octet-stream".equals(type))))return;
+        Uri uri;
+        try{
+            Object value=Intent.ACTION_SEND.equals(action)?intent.getParcelableExtra(Intent.EXTRA_STREAM):intent.getData();
+            if(!(value instanceof Uri))return;uri=(Uri)value;
+        }catch(RuntimeException ex){return;}
+        if(!catalogContentUri(uri)||!admin()||busy||pendingPickerProfile!=null||pendingBackupPass!=null||artworkPending!=null||offeredCatalogImport!=null||player!=null||pipMode)return;
+        final String owner=profileState.active;
+        final AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Importar catálogo compartilhado?")
+            .setMessage("Confirme apenas se você reconhece o arquivo .ucatalog e tem autorização para as fontes. O catálogo atual será substituído SOMENTE se o novo arquivo for validado. Favoritos, histórico e biblioteca serão preservados. Nenhuma transmissão será acessada.")
+            .setNegativeButton("Cancelar",null)
+            .setPositiveButton("Importar",(d,w)->{if(owner.equals(profileState.active)&&admin()&&!busy&&pendingPickerProfile==null)importBulk(uri,!custom);}).create();
+        offeredCatalogImport=dialog;dialog.setOnDismissListener(d->{if(offeredCatalogImport==dialog)offeredCatalogImport=null;});dialog.show();
+    }
+    private boolean hasCatalogName(Uri uri){
+        try(android.database.Cursor c=getContentResolver().query(uri,new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null)){
+            if(c==null||!c.moveToFirst())return false;
+            String name=c.getString(0);return name!=null&&name.length()<=255&&name.toLowerCase(Locale.ROOT).endsWith(".ucatalog");
+        }catch(RuntimeException ex){return false;}
+    }
+    private void importBulk(Uri uri){importBulk(uri,false);}
+    private void importBulk(Uri uri,boolean checkName){
+        if(!catalogContentUri(uri)||!admin()||busy)return;
         final String p=profileState.active;busy=true;message("Validando catálogo local…");
-        worker.execute(()->{try(InputStream input=getContentResolver().openInputStream(uri)){
-            if(input==null)throw new IOException("Arquivo indisponível");BulkCatalog.Stats st=BulkCatalog.install(this,p,input);
+        worker.execute(()->{try{
+            if(checkName&&!hasCatalogName(uri))throw new IOException("Extensão inválida");
+            BulkCatalog.Stats st;
+            try(InputStream input=getContentResolver().openInputStream(uri)){
+                if(input==null)throw new IOException("Arquivo indisponível");st=BulkCatalog.install(this,p,input);
+            }
             handler.post(()->{if(isDestroyed())return;busy=false;bulkRevision++;select(OnDemandCore.HOME);message("Catálogo importado: "+st.titles+" títulos · "+st.items+" fontes.");});
         }catch(Exception ex){handler.post(()->{if(isDestroyed())return;busy=false;message("Arquivo inválido ou incompatível. O catálogo anterior foi preservado.");});}});
     }
+    boolean qaCatalogImportOffered(){return offeredCatalogImport!=null&&offeredCatalogImport.isShowing();}
+    void qaConfirmSharedCatalog(boolean accept){if(qaCatalogImportOffered())offeredCatalogImport.getButton(accept?AlertDialog.BUTTON_POSITIVE:AlertDialog.BUTTON_NEGATIVE).performClick();}
+    boolean qaCatalogImportBusy(){return busy;}
     private void removeBulkDialog(){
         if(!admin()||busy||!bulkAvailable())return;
         new AlertDialog.Builder(this).setTitle("Remover catálogo importado?").setMessage("A biblioteca, as fontes já escolhidas, os favoritos e o histórico permanecerão.")
@@ -2077,5 +2128,5 @@ public class MainActivity extends Activity {
     boolean qaCinemaMode(){return fullscreen&&player!=null;}
 
     @Override public void onBackPressed(){if(vodLandscape||qaTvCinema||isTv&&fullscreen&&!qaMode&&vodEntry(current)){stop(true);return;}if(fullscreen){toggleFullscreen();return;}if(player!=null){stop(true);return;}if(selectedTitle!=null||selectedSeries!=null){backCatalog();return;}if(!OnDemandCore.HOME.equals(filter)){select(OnDemandCore.HOME);focusPrimary();return;}super.onBackPressed();}
-    @Override protected void onDestroy(){clearBackupPass();clearSync();handler.removeCallbacksAndMessages(null);stop(false);worker.shutdownNow();bulkWorker.shutdownNow();artworkWorker.shutdownNow();artworkThumbs.evictAll();artworkPending=null;super.onDestroy();}
+    @Override protected void onDestroy(){if(offeredCatalogImport!=null)offeredCatalogImport.dismiss();clearBackupPass();clearSync();handler.removeCallbacksAndMessages(null);stop(false);worker.shutdownNow();bulkWorker.shutdownNow();artworkWorker.shutdownNow();artworkThumbs.evictAll();artworkPending=null;super.onDestroy();}
 }

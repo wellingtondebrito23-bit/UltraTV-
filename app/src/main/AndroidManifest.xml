@@ -21,6 +21,19 @@
                 <!-- Allow an implicit MAIN intent with this category in addition to the TV launcher component. -->
                 <category android:name="android.intent.category.DEFAULT"/>
             </intent-filter>
+            <!-- A user must explicitly approve an incoming local catalog before it is read. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:scheme="content" android:mimeType="application/vnd.ultracine.catalog"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="application/vnd.ultracine.catalog"/>
+                <data android:mimeType="application/zip"/>
+                <data android:mimeType="application/octet-stream"/>
+            </intent-filter>
         </activity>
         <activity android:name=".MultiViewActivity" android:exported="false" android:resizeableActivity="true"/>
     </application>
