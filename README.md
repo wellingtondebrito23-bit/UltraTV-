@@ -225,3 +225,7 @@ Não há APK para Tizen (Samsung), webOS (LG) ou iOS. Não há catálogo ilimita
 - Para transferir fontes, favoritos e posição: na versão anterior exporte backup cifrado, mantenha o arquivo e sua senha fora do APK, importe-o nas configurações da RC3 e reimporte o arquivo de catálogo .ucatalog autorizado. O arquivo de catálogo é separado do backup. Datas/duração e determinadas preferências permanecem locais.
 - O pipeline instala a RC2 aprovada e a RC3 no mesmo emulador, prova que ambos os pacotes existem e que um marcador privado **sintético** da RC2 foi preservado. Não toca em aparelhos reais.
 - O APK QA não é a distribuição definitiva. A assinatura definitiva requer chave estável administrada privadamente, sem incluir credenciais no repositório.
+
+## 1.00 RC4 — correção de manifesto para distribuição
+- O atributo supportsPictureInPicture tem valor constante true no manifesto, conforme exigência do lint Android. A aplicação mantém a proteção em tempo de execução: pipSupported() exige aparelho não-TV, API >= 26 e recurso PiP disponível. Não há entrada automática em PiP.
+- QA RC4 usa identificador isolado QA102. A distribuição usa br.com.ultratv.nativeapp e continua sem assinatura no GitHub. A chave será criada/guardada exclusivamente pelo titular com o kit local.

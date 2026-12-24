@@ -1,6 +1,6 @@
-UltraCine 1.00 RC3 — candidato de distribuição (não assinado)
+UltraCine 1.00 RC4 — candidato de distribuição (não assinado)
 
-O APK deste kit NÃO é instalável até ser assinado. Não é o APK de teste RC3.
+O APK deste kit NÃO é instalável até ser assinado. Não é o APK de teste RC4.
 Identificador de distribuição: br.com.ultratv.nativeapp.
 A chave privada definitiva e a senha são criadas e guardadas exclusivamente por você.
 Não envie a chave, senha ou backup pelo chat, por e-mail ou para o repositório.
@@ -12,14 +12,14 @@ Build-Tools 35.0.0; no Windows, use um ambiente Bash com os executáveis acessí
    e apksigner estejam acessíveis ou configure ANDROID_SDK_ROOT/ANDROID_HOME.
 3. Crie uma pasta privada para a chave (fora da pasta Git, nuvem pública ou compartilhada).
 4. Execute, ajustando o caminho da chave:
-   bash sign-release.sh UltraCine-1.00-RC3-SEM-ASSINATURA.apk /caminho/privado/ultracine.p12 UltraCine-1.00-RC3-ASSINADO.apk
+   bash sign-release.sh UltraCine-1.00-RC4-SEM-ASSINATURA.apk /caminho/privado/ultracine.p12 UltraCine-1.00-RC4-ASSINADO.apk
 5. Na primeira execução, confirme CRIAR e defina a senha no prompt local. Guarde-a
    em gerenciador de senhas e mantenha cópia cifrada da chave em local seguro separado.
 6. Confira o resultado da verificação de assinatura. Instale apenas o APK assinado.
 7. Nas próximas versões, use o mesmo arquivo de chave com a mesma senha e alias ultracine.
    Não gere outra chave: o Android rejeitará atualizações com certificado diferente.
 
-O pacote de distribuição é diferente dos APKs de testes QA100/QA101; não elimina seus
+O pacote de distribuição é diferente dos APKs de testes QA100/QA101/QA102; não elimina seus
 dados. Transfira usando o backup cifrado e reimporte seu catálogo autorizado.
 A versão final ainda precisa de validação no seu telefone e na sua Android TV.
 Se só tiver celular e não possuir ambiente confiável de assinatura, mantenha o APK QA

@@ -59,7 +59,7 @@ jobs:
           apk=app/build/outputs/apk/release/app-release-unsigned.apk
           test -s "$apk"
           unzip -tq "$apk"
-          "$bt/aapt" dump badging "$apk" | grep -E "^package: name='br.com.ultratv.nativeapp' versionCode='102' versionName='1.00-rc3'"
+          "$bt/aapt" dump badging "$apk" | grep -E "^package: name='br.com.ultratv.nativeapp' versionCode='103' versionName='1.00-rc4'"
           if "$bt/apksigner" verify "$apk" >/dev/null 2>&1; then echo "RELEASE INESPERADAMENTE ASSINADO"; exit 1; fi
           tmp=$(mktemp -d)
           trap 'rm -rf "$tmp"' EXIT
@@ -72,13 +72,13 @@ jobs:
           unset TEMP_SIGN_PASS
           bash -n scripts/sign-release.sh
           mkdir -p build/release-kit
-          cp "$apk" build/release-kit/UltraCine-1.00-RC3-SEM-ASSINATURA.apk
+          cp "$apk" build/release-kit/UltraCine-1.00-RC4-SEM-ASSINATURA.apk
           cp scripts/sign-release.sh scripts/GUIA-ASSINATURA-LOCAL.txt build/release-kit/
-          (cd build/release-kit && sha256sum UltraCine-1.00-RC3-SEM-ASSINATURA.apk > SHA256SUMS.txt)
+          (cd build/release-kit && sha256sum UltraCine-1.00-RC4-SEM-ASSINATURA.apk > SHA256SUMS.txt)
           echo "QA_RELEASE unsigned=true temporary_signature_verified=true private_key_not_uploaded=true"
       - uses: actions/upload-artifact@v4
         with:
-          name: UltraCine-1.00-RC3-Kit-Assinatura-Local
+          name: UltraCine-1.00-RC4-Kit-Assinatura-Local
           path: build/release-kit/
           if-no-files-found: error
           retention-days: 7

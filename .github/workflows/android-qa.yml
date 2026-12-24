@@ -101,7 +101,7 @@ jobs:
           fi
       - uses: actions/upload-artifact@v4
         with:
-          name: UltraCine-1.00-RC3-qa-debug
+          name: UltraCine-1.00-RC4-qa-debug
           path: |
             app/build/outputs/apk/debug/app-debug.apk
             app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
@@ -118,7 +118,7 @@ jobs:
           packages: platform-tools
       - uses: actions/download-artifact@v4
         with:
-          name: UltraCine-1.00-RC3-qa-debug
+          name: UltraCine-1.00-RC4-qa-debug
           path: build/mobile-fixture
       - name: Arquivo de referência RC2 (migração não destrutiva)
         uses: actions/download-artifact@v4
@@ -146,7 +146,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: UltraCine-1.00-RC3-Capturas-Android
+          name: UltraCine-1.00-RC4-Capturas-Android
           path: build/mobile-preview/*.png
           if-no-files-found: ignore
           retention-days: 7
@@ -154,7 +154,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: UltraCine-1.00-RC3-Android-QA-report
+          name: UltraCine-1.00-RC4-Android-QA-report
           path: build/mobile-report/
           if-no-files-found: ignore
           retention-days: 7
@@ -169,7 +169,7 @@ jobs:
           packages: platform-tools
       - uses: actions/download-artifact@v4
         with:
-          name: UltraCine-1.00-RC3-qa-debug
+          name: UltraCine-1.00-RC4-qa-debug
           path: build/tv-fixture
       - name: Arquivo de referência RC2 (migração não destrutiva)
         uses: actions/download-artifact@v4
@@ -198,7 +198,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: UltraCine-1.00-RC3-Android-TV-report
+          name: UltraCine-1.00-RC4-Android-TV-report
           path: build/tv-report/
           if-no-files-found: ignore
           retention-days: 7
