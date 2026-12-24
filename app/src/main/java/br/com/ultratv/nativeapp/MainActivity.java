@@ -1783,7 +1783,7 @@ public class MainActivity extends Activity {
     }
     private void createPlayer(boolean allowHttp,boolean qa){
         allowHttpForCurrent=allowHttp;qaMode=qa;
-        DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setUserAgent("UltraCine-Android/0.97")
+        DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setUserAgent("UltraCine-Android/0.98")
             .setAllowCrossProtocolRedirects(false).setConnectTimeoutMs(10000).setReadTimeoutMs(15000);
         DefaultDataSource.Factory regular=new DefaultDataSource.Factory(this,http);
         ResolvingDataSource.Factory secure=new ResolvingDataSource.Factory(regular,spec->{

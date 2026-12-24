@@ -1,4 +1,9 @@
-# UltraCine Android / Android TV 0.97-alpha
+# UltraCine Android / Android TV 0.98-alpha
+
+## Revisão 0.98 — estabilização dos testes de diálogos
+- As falhas da instrumentação 0.96 em Android envolveram a janela ativa de acessibilidade. A bancada agora inspeciona as janelas reais do aplicativo e seus controles visíveis, com clique no botão verdadeiro; mantém todas as asserções de confirmação HTTP e decodificação.
+- Os testes de ajustes e diagnóstico verificam o conteúdo da janela modal, inclusive itens da lista disponíveis por rolagem. Nenhuma confirmação foi removida do aplicativo.
+
 
 ## Revisão 0.97 — busca geral e navegação visual
 - A lupa pesquisa também o índice completo de todas as categorias importadas, por nome normalizado; resultados identificam a categoria e evitam repetir fontes já materializadas.

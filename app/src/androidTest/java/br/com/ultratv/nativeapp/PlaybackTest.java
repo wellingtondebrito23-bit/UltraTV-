@@ -366,11 +366,8 @@ public class PlaybackTest {
     @Test public void consolidatedPlayerOptions(){
         try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
             scenario.onActivity(a->{a.startQa(0);android.view.View root=a.getWindow().getDecorView();assertNotNull(button(root,"Ajustes do player"));assertNull(button(root,"Ultra Audio"));assertNull(button(root,"Ultra Network"));assertNull(button(root,"−10 s"));button(root,"Ajustes do player").performClick();});
-            android.app.UiAutomation automation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getUiAutomation();
-            boolean options=false;long deadline=SystemClock.elapsedRealtime()+5000;
-            while(!options&&SystemClock.elapsedRealtime()<deadline){android.view.accessibility.AccessibilityNodeInfo node=automation.getRootInActiveWindow();if(node!=null){options=!node.findAccessibilityNodeInfosByText("Velocidade").isEmpty()&&!node.findAccessibilityNodeInfosByText("Qualidade").isEmpty()&&!node.findAccessibilityNodeInfosByText("Legendas").isEmpty();node.recycle();}if(!options)SystemClock.sleep(100);}
-            assertTrue("Ajustes unificados não foram exibidos",options);
-            automation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK);
+            assertTrue("Ajustes unificados não foram exibidos",awaitDialogLabels("Ajustes do player","Velocidade","Qualidade","Legendas"));
+            clickActiveDialog("Fechar");
         }
     }
     @Test public void playbackModeAndDiagnostics(){
@@ -388,15 +385,8 @@ public class PlaybackTest {
                 android.widget.Button diag=button(a.getWindow().getDecorView(),"Diagnóstico");assertNotNull(diag);assertTrue(diag.isShown());
                 diag.performClick();
             });
-            android.app.UiAutomation automation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getUiAutomation();
-            boolean shown=false;long dialogDeadline=SystemClock.elapsedRealtime()+5000;
-            while(!shown&&SystemClock.elapsedRealtime()<dialogDeadline){
-                android.view.accessibility.AccessibilityNodeInfo node=automation.getRootInActiveWindow();
-                if(node!=null){shown=!node.findAccessibilityNodeInfosByText("Diagnóstico de reprodução").isEmpty();node.recycle();}
-                if(!shown)SystemClock.sleep(150);
-            }
-            assertTrue("O diagnóstico não apareceu",shown);
-            automation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK);
+            assertTrue("O diagnóstico não apareceu",awaitDialogLabels("Diagnóstico de reprodução"));
+            clickActiveDialog("Fechar");
             SystemClock.sleep(300);
             scenario.onActivity(a->{assertEquals(480,a.qaVideoLimit());assertFalse(a.qaHasError());});
         }finally{PlaybackTuning.save(context,previous);}
@@ -610,21 +600,37 @@ public class PlaybackTest {
         String url(String name){return "http://127.0.0.1:"+server.getLocalPort()+"/"+name+".mp4";}
         @Override public void close()throws Exception{server.close();thread.join(3500);}
     }
+    private boolean dialogLabel(android.view.View v,String label){
+        if(!v.isShown())return false;
+        if(v instanceof android.widget.TextView&&((android.widget.TextView)v).getText().toString().contains(label))return true;
+        if(v instanceof android.widget.ListView){android.widget.ListAdapter adapter=((android.widget.ListView)v).getAdapter();if(adapter!=null){for(int i=0;i<Math.min(adapter.getCount(),100);i++){Object item=adapter.getItem(i);if(item!=null&&label.equals(item.toString()))return true;}}}
+        if(v instanceof android.view.ViewGroup){android.view.ViewGroup group=(android.view.ViewGroup)v;for(int i=0;i<group.getChildCount();i++)if(dialogLabel(group.getChildAt(i),label))return true;}
+        return false;
+    }
+    private boolean awaitDialogLabels(String... labels){
+        android.app.Instrumentation ins=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation();long end=SystemClock.elapsedRealtime()+8000;AtomicBoolean found=new AtomicBoolean(false);
+        while(SystemClock.elapsedRealtime()<end&&!found.get()){
+            ins.runOnMainSync(()->{for(android.view.View root:android.view.inspector.WindowInspector.getGlobalWindowViews()){
+                if(!root.isAttachedToWindow()||!root.isShown()||root.getWindowVisibility()!=android.view.View.VISIBLE)continue;
+                android.widget.Button close=button(root,"Fechar");if(close==null||!close.isShown())continue;
+                boolean all=true;for(String label:labels)if(!dialogLabel(root,label)){all=false;break;}if(all){found.set(true);return;}
+            }});if(!found.get())SystemClock.sleep(100);
+        }return found.get();
+    }
     private void clickActiveDialog(String label){
-        android.app.UiAutomation automation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getUiAutomation();
-        long deadline=SystemClock.elapsedRealtime()+8000;
-        while(SystemClock.elapsedRealtime()<deadline){
-            android.view.accessibility.AccessibilityNodeInfo root=automation.getRootInActiveWindow();
-            if(root!=null){
-                try{
-                    for(android.view.accessibility.AccessibilityNodeInfo node:root.findAccessibilityNodeInfosByText(label)){
-                        try{if(node.getText()!=null&&label.equalsIgnoreCase(node.getText().toString())&&node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)){SystemClock.sleep(200);return;}}finally{node.recycle();}
-                    }
-                }finally{root.recycle();}
-            }
-            SystemClock.sleep(100);
+        // Inspect actual app windows on the main thread; the emulator's accessibility
+        // active window may be a system overlay even when the real dialog is visible.
+        android.app.Instrumentation ins=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation();long deadline=SystemClock.elapsedRealtime()+8000;
+        AtomicBoolean clicked=new AtomicBoolean(false);
+        while(SystemClock.elapsedRealtime()<deadline&&!clicked.get()){
+            ins.runOnMainSync(()->{for(android.view.View root:android.view.inspector.WindowInspector.getGlobalWindowViews()){
+                if(!root.isAttachedToWindow()||!root.isShown()||root.getWindowVisibility()!=android.view.View.VISIBLE)continue;
+                android.widget.Button b=button(root,label);
+                if(b!=null&&b.isShown()&&b.isEnabled()&&b.performClick()){clicked.set(true);return;}
+            }});
+            if(!clicked.get())SystemClock.sleep(100);
         }
-        fail("Ação de diálogo indisponível: "+label);
+        assertTrue("Ação de diálogo indisponível: "+label,clicked.get());SystemClock.sleep(200);
     }
     private void awaitLocalFrame(ActivityScenario<MainActivity> scenario){
         AtomicBoolean frame=new AtomicBoolean(false),error=new AtomicBoolean(false);long end=SystemClock.elapsedRealtime()+25000;
