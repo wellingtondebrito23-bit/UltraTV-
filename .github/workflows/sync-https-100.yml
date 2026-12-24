@@ -1,0 +1,30 @@
+name: UltraCine 1.00 - sync HTTPS público (QA descartável)
+on:
+  push:
+    branches: [qa/sync-https-100]
+    paths: ['.github/workflows/sync-https-100.yml']
+permissions:
+  contents: read
+jobs:
+  sync:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Teste HTTPS real com cofre sintético descartável
+        run: |
+          set -o pipefail
+          mkdir -p build/sync-public-report
+          bash scripts/test-sync-public.sh 2>&1 | tee build/sync-public-report/https.txt
+          grep -Fx 'TOTAL PUBLIC HTTPS 8 PASS' build/sync-public-report/https.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: UltraCine-1.00-RC1-Sync-Public-QA
+          path: build/sync-public-report/
+          if-no-files-found: ignore
+          retention-days: 7
