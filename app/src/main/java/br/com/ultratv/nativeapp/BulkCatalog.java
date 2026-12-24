@@ -84,17 +84,29 @@ public final class BulkCatalog {
         }finally{if(tmp.exists())tmp.delete();}
     }
     private static String like(String input){return "%"+LibraryCore.normalize(input).replace("\\","\\\\").replace("%","\\%").replace("_","\\_")+"%";}
-    public static List<Title> search(Context c,String profile,String category,String query,int offset,int limit){
+    public static List<Title> search(Context c,String profile,String category,String query,int offset,int limit){return search(c,profile,category,null,query,offset,limit);}
+    public static List<Title> search(Context c,String profile,String category,String group,String query,int offset,int limit){
         if(category!=null&&!CATEGORIES.contains(category))return Collections.emptyList();
         if(offset<0||offset>MAX_TITLES||limit<1||limit>PAGE+1)return Collections.emptyList();
         List<String> args=new ArrayList<>();String where=category==null?"":"category=? AND ";
         if(category!=null)args.add(category);
+        if(group!=null){where+="group_name=? AND ";args.add(group);}
         String normalized=LibraryCore.normalize(query);where+="1=1";
         if(!normalized.isEmpty()){for(String word:normalized.split("\\s+")){if(args.size()>12)break;where+=" AND sort_key LIKE ? ESCAPE '\\'";args.add(like(word));}}
         args.add(Integer.toString(limit));args.add(Integer.toString(offset));
         List<Title> list=new ArrayList<>();try(SQLiteDatabase db=open(c,profile);Cursor cur=db.rawQuery("SELECT id,category,group_name,title,episode_count,season_count FROM titles WHERE "+where+" ORDER BY sort_key,id LIMIT ? OFFSET ?",args.toArray(new String[0]))){
             while(cur.moveToNext())list.add(new Title(cur.getLong(0),cur.getString(1),cur.getString(2),cur.getString(3),cur.getInt(4),cur.getInt(5)));
         }return list;
+    }
+    public static final class Group {
+        public final String name;public final int count;
+        Group(String n,int count){name=n;this.count=count;}
+    }
+    public static List<Group> groups(Context c,String profile,String category){
+        List<Group> out=new ArrayList<>();if(!CATEGORIES.contains(category))return out;
+        try(SQLiteDatabase db=open(c,profile);Cursor q=db.rawQuery("SELECT group_name,COUNT(*) FROM titles WHERE category=? GROUP BY group_name ORDER BY group_name LIMIT 500",new String[]{category})){
+            while(q.moveToNext())out.add(new Group(q.getString(0),q.getInt(1)));
+        }return out;
     }
     public static List<Title> suggestions(Context c,String profile){List<Title> out=new ArrayList<>();for(String cat:CATEGORIES){List<Title> one=search(c,profile,cat,"",0,2);out.addAll(one);}return out;}
     public static List<Integer> seasons(Context c,String profile,long title){

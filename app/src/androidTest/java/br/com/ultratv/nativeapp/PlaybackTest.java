@@ -732,6 +732,8 @@ public class PlaybackTest {
             BulkCatalog.Stats st=BulkCatalog.install(ctx,profile,new java.io.ByteArrayInputStream(raw.toByteArray()));
             assertEquals(2,st.titles);assertEquals(3,st.items);assertTrue(BulkCatalog.available(ctx,profile));assertFalse(BulkCatalog.available(ctx,profile+"-other"));
             assertEquals(0,BulkCatalog.search(ctx,profile,"Animes","",0,36).size());
+            assertEquals(1,BulkCatalog.groups(ctx,profile,"Doramas").size());assertEquals("Doramas QA",BulkCatalog.groups(ctx,profile,"Doramas").get(0).name);
+            assertEquals(1,BulkCatalog.search(ctx,profile,"Doramas","Doramas QA","",0,36).size());assertEquals(0,BulkCatalog.search(ctx,profile,"Doramas","outro","",0,36).size());
             java.util.List<BulkCatalog.Title> titles=BulkCatalog.search(ctx,profile,"Doramas","DORAMA A",0,36);assertEquals(1,titles.size());
             BulkCatalog.Title title=titles.get(0);assertEquals(java.util.Arrays.asList(1),BulkCatalog.seasons(ctx,profile,title.id));
             java.util.List<BulkCatalog.Item> items=BulkCatalog.items(ctx,profile,title.id,1,0,36);assertEquals(2,items.size());assertEquals(2,BulkCatalog.next(ctx,profile,title.id,items.get(0)).episode);

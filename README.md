@@ -1,4 +1,10 @@
-# UltraCine Android / Android TV 0.94-alpha
+# UltraCine Android / Android TV 0.95-alpha
+
+## Revisão 0.95 — navegação sem duplicatas
+- Grupos internos do catálogo importado, filtro por grupo e busca dentro da seleção.
+- Não duplica fontes materializadas do catálogo importado nas categorias; favoritos e histórico continuam disponíveis. Se o catálogo for removido, as fontes escolhidas mantêm-se na biblioteca.
+- Ajustes de mensagem de biblioteca vazia e indicação de catálogo local.
+
 
 ## Revisão 0.94 — catálogo local indexado
 - Importar catálogo UltraCine nas Configurações: arquivo privado `.ucatalog` com um banco SQLite validado, até 150 mil títulos e 600 mil fontes, separado da biblioteca cifrada de reprodução.
