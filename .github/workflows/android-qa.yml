@@ -1,4 +1,4 @@
-name: UltraTV Android QA
+name: UltraCine Android QA
 on:
   push:
     branches: [qa/android-063]
@@ -98,7 +98,7 @@ jobs:
           fi
       - uses: actions/upload-artifact@v4
         with:
-          name: UltraTV-0.91-alpha-qa-debug
+          name: UltraCine-0.92-alpha-qa-debug
           path: |
             app/build/outputs/apk/debug/app-debug.apk
             app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
@@ -115,7 +115,7 @@ jobs:
           packages: platform-tools
       - uses: actions/download-artifact@v4
         with:
-          name: UltraTV-0.91-alpha-qa-debug
+          name: UltraCine-0.92-alpha-qa-debug
           path: build/mobile-fixture
       - name: Habilitar KVM
         run: |
@@ -136,7 +136,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: UltraTV-0.91-Capturas-Android
+          name: UltraCine-0.92-Capturas-Android
           path: build/mobile-preview/*.png
           if-no-files-found: ignore
           retention-days: 7
@@ -144,7 +144,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: UltraTV-0.91-Android-QA-report
+          name: UltraCine-0.92-Android-QA-report
           path: build/mobile-report/
           if-no-files-found: ignore
           retention-days: 7
@@ -159,7 +159,7 @@ jobs:
           packages: platform-tools
       - uses: actions/download-artifact@v4
         with:
-          name: UltraTV-0.91-alpha-qa-debug
+          name: UltraCine-0.92-alpha-qa-debug
           path: build/tv-fixture
       - name: Habilitar KVM
         run: |
@@ -181,7 +181,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: UltraTV-0.91-Android-TV-report
+          name: UltraCine-0.92-Android-TV-report
           path: build/tv-report/
           if-no-files-found: ignore
           retention-days: 7

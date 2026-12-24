@@ -4,8 +4,8 @@ import subprocess
 import time
 import xml.etree.ElementTree as ET
 
-PACKAGE = "br.com.ultratv.nativeapp.qa091"
-PRIMARY = ("Filmes", "Séries", "Esportes", "Desenhos", "Animes")
+PACKAGE = "br.com.ultratv.nativeapp.qa092"
+PRIMARY = ("Início", "Filmes", "Séries", "Esportes", "Desenhos", "Animes")
 
 def adb(*args):
     return subprocess.check_output(["adb", *args], text=True, timeout=30)
@@ -43,8 +43,8 @@ if __name__=="__main__":
     started=adb("shell","am","start","-W","-a","android.intent.action.MAIN","-c","android.intent.category.LEANBACK_LAUNCHER","-p",PACKAGE)
     assert "Status: ok" in started,started
     print("PASS: launcher LEANBACK resolve e inicia o APK instalado",flush=True)
-    expect("Filmes","Filmes")
-    for target in ("Séries","Esportes","Desenhos","Animes"):
+    expect("Início","Início")
+    for target in ("Filmes","Séries","Esportes","Desenhos","Animes"):
         adb("shell","input","keyevent","KEYCODE_DPAD_RIGHT")
         expect(target)
     adb("shell","input","keyevent","KEYCODE_DPAD_CENTER")
@@ -54,9 +54,13 @@ if __name__=="__main__":
     adb("shell","input","keyevent","KEYCODE_DPAD_CENTER")
     expect("Desenhos","Desenhos")
     adb("shell","input","keyevent","KEYCODE_BACK")
+    expect("Início","Início")
+    assert not any(e.get("text") in ("TV ao vivo","Agenda","Rádios","Carregar lista oficial • Brasil") for e in nodes()),"Live/radio tools unexpectedly visible"
+    print("PASS: catálogo inicia em Início, sem TV ao vivo ou rádio",flush=True)
+    adb("shell","input","keyevent","KEYCODE_DPAD_RIGHT")
+    expect("Filmes","Início")
+    adb("shell","input","keyevent","KEYCODE_DPAD_CENTER")
     expect("Filmes","Filmes")
-    assert not any(e.get("text") in ("TV ao vivo","Agenda","Carregar lista oficial • Brasil") for e in nodes()),"Live tools unexpectedly visible"
-    print("PASS: catálogo inicia em Filmes, sem aba de canais ou Agenda",flush=True)
     adb("shell","input","keyevent","KEYCODE_DPAD_DOWN")
     deadline=time.monotonic()+20
     while time.monotonic()<deadline:

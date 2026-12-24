@@ -1,5 +1,13 @@
-# UltraTV Android / Android TV 0.91-alpha
+# UltraCine Android / Android TV 0.92-alpha
 Aplicativo nativo independente para Android 6+ (alvo 35), Google TV e Android TV, com player AndroidX Media3. A interface usa foco direcional, navegação por toque, tela cheia e launcher de TV. Não depende de uma WebView nem de uma conta de streaming própria. Nenhuma lista comercial ou conteúdo protegido de terceiros está incluído. O servidor web 0.64 permanece separado e não é modificado.
+
+## Revisão 0.92 — UltraCine
+- Marca de interface UltraCine (nome provisório), preservando namespace, formatos do cofre e identidade visual.
+- Início separado com sugestões locais (afinidade por categoria, não IA), continuar assistindo por posição e assistidos recentemente por último quadro renderizado. Prateleiras sem repetir o mesmo item; histórico recente permanece local por perfil, não sincronizado.
+- Favoritos em botão quadrado com estrela ao lado de Configurações; busca e ajustes compactos no celular, rótulos acessíveis.
+- Rádios e TV ao vivo ocultos em todas as vistas e excluídos da nova importação, sem remover registros do cofre.
+- Importação de catálogo M3U / M3U8 existente; nenhuma lista particular está incluída. Somente fontes autorizadas.
+- APK QA separado (.qa092). Não substitui automaticamente os dados de instalações QA anteriores.
 
 ## Revisão 0.91 — somente catálogo
 - Filmes como página inicial, Séries, Esportes sob demanda, Desenhos, Animes, Rádios, Minha lista e Continuar.

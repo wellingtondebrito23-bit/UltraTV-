@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Capture the original compiled APK on a clean Android emulator. No external media is requested."""
 import pathlib,re,subprocess,time,xml.etree.ElementTree as ET
-P="br.com.ultratv.nativeapp.qa091"
+P="br.com.ultratv.nativeapp.qa092"
 OUT=pathlib.Path("build/mobile-preview")
 OUT.mkdir(parents=True,exist_ok=True)
 def adb(*args, binary=False, timeout=35):
@@ -13,8 +13,8 @@ def nodes():
 def tap(label, prefix=False, scroll=False, nav=False):
     for attempt in range(5):
         for e in nodes():
-            t=e.attrib.get("text","")
-            if (t.startswith(label) if prefix else t==label) and e.attrib.get("enabled")=="true":
+            t=e.attrib.get("text",""); desc=e.attrib.get("content-desc","")
+            if ((t.startswith(label) if prefix else t==label) or desc==label) and e.attrib.get("enabled")=="true":
                 loc=list(map(int,re.findall(r"\d+",e.get("bounds",""))))
                 if len(loc)==4 and loc[2]>loc[0] and loc[3]>loc[1]:
                     adb("shell","input","tap",str((loc[0]+loc[2])//2),str((loc[1]+loc[3])//2))
@@ -34,8 +34,9 @@ adb("shell","pm","clear",P)
 adb("shell","cmd","window","user-rotation","lock","0")
 adb("shell","am","start","-W","-n",P+"/br.com.ultratv.nativeapp.MainActivity")
 time.sleep(2)
-assert not any(e.get("text")=="TV ao vivo" for e in nodes()),"Live tab must not exist"
-shot("01-filmes-inicio")
+assert not any(e.get("text") in ("TV ao vivo","Rádios") for e in nodes()),"Live/radio tabs must not exist"
+shot("01-inicio")
+tap("Favoritos");shot("01b-favoritos");tap("Início");tap("Filmes")
 shot("02-filmes")
 tree=nodes()
 def bounds(label):
