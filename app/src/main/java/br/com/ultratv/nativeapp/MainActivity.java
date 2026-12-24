@@ -166,7 +166,7 @@ public class MainActivity extends Activity {
     private void updateVodControls(){
         if(playerControls==null||playerChrome==null)return;
         boolean enabled=player!=null&&!pipMode;
-        boolean show=enabled&&(!fullscreen||radio()||countdownActive||qaMode||video.isControllerFullyVisible()||recoveryIssue!=RecoveryCore.Issue.NONE);
+        boolean show=enabled&&(!fullscreen||radio()||countdownActive||qaMode||video.isControllerFullyVisible()||recoveryIssue!=RecoveryCore.Issue.NONE||(isTv&&playerChrome.hasFocus()));
         playerChrome.setVisibility(show?View.VISIBLE:View.GONE);
         playerControls.setVisibility(show?View.VISIBLE:View.GONE);
     }
@@ -317,12 +317,12 @@ public class MainActivity extends Activity {
         radioPanel.addView(text("Reprodução de áudio",18,ACCENT,true));radioToggle=button("Pausar",()->{if(player!=null){if(player.getPlaybackState()==Player.STATE_ENDED){player.seekToDefaultPosition();player.prepare();player.play();}else if(player.getPlayWhenReady())player.pause();else player.play();updateRadioToggle();}});add(radioPanel,radioToggle);radioPanel.setVisibility(View.GONE);playerBox.addView(radioPanel,new LinearLayout.LayoutParams(-1,-2));
         LinearLayout controls=scrollingRow(playerChrome);playerControls=(View)controls.getParent();
         add(controls,button("Parar",()->stop(true)));
+        fullAction=addVideoAction(controls,"Tela cheia",this::toggleFullscreen);
         add(controls,button("Ajustes do player",this::playerOptions));
         quickCaptions=addVideoAction(controls,"Legendas",()->trackDialog(C.TRACK_TYPE_TEXT,"Legendas"));
         quickAudio=button("Áudio",()->trackDialog(C.TRACK_TYPE_AUDIO,"Áudio"));add(controls,quickAudio);
         nextAction=addVideoAction(controls,"Próximo episódio",this::nextEpisode);
         cancelNextAction=button("Cancelar próximo",()->cancelNext(true));add(controls,cancelNextAction);cancelNextAction.setVisibility(View.GONE);
-        fullAction=addVideoAction(controls,"Tela cheia",this::toggleFullscreen);
         if(pipSupported())pipAction=addVideoAction(controls,"Janela flutuante",this::enterPip);
         previousAction=button("Último canal",this::previousChannel);add(controls,previousAction);
         add(controls,button("Reconectar",this::manualReconnect));

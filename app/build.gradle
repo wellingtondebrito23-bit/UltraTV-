@@ -17,9 +17,9 @@ android {
     }
     buildTypes {
         debug {
-            applicationIdSuffix '.qa090'
-            versionNameSuffix '-qa'
-            manifestPlaceholders = [ultraLabel: 'UltraTV QA 0.90']
+            applicationIdSuffix '.qa090r2'
+            versionNameSuffix '-qa-r2'
+            manifestPlaceholders = [ultraLabel: 'UltraTV QA 0.90 R2']
         }
         release { minifyEnabled false }
     }

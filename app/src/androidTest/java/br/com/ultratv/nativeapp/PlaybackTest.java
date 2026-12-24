@@ -676,6 +676,23 @@ public class PlaybackTest {
             scenario.onActivity(a->{a.startQa(0);assertEquals(androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT,a.qaResizeMode());assertEquals(1f,a.qaPlaybackSpeed(),.001f);assertTrue(a.qaAutoNext());});
         }finally{PlayerExperience.setImage(ctx,p,oldImage);PlayerExperience.setCaptions(ctx,p,oldCaptions);PlayerExperience.setSpeed(ctx,p,oldSpeed);PlayerExperience.setAutoNext(ctx,p,oldNext);}
     }
+    @Test public void fullscreenShortcutVisibleOnCompactPlayer(){
+        try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+            scenario.onActivity(a->a.startQa(0));
+            AtomicBoolean visible=new AtomicBoolean(false);long deadline=SystemClock.elapsedRealtime()+8000;
+            while(!visible.get()&&SystemClock.elapsedRealtime()<deadline){
+                scenario.onActivity(a->{
+                    android.view.View root=a.getWindow().getDecorView();
+                    android.widget.Button full=button(root,"Tela cheia"),stop=button(root,"Parar");
+                    android.graphics.Rect f=new android.graphics.Rect(),s=new android.graphics.Rect();
+                    visible.set(full!=null&&stop!=null&&full.getWidth()>0&&stop.getWidth()>0&&full.getGlobalVisibleRect(f)&&stop.getGlobalVisibleRect(s)&&f.width()>=full.getWidth()*.9&&s.width()>=stop.getWidth()*.9);
+                });
+                if(!visible.get())SystemClock.sleep(100);
+            }
+            assertTrue("Parar e Tela cheia devem estar visíveis sem rolar",visible.get());
+            scenario.onActivity(a->{assertTrue(button(a.getWindow().getDecorView(),"Tela cheia").performClick());assertTrue(a.qaChromeOverVideo());a.onBackPressed();if(a.qaPlayerPresent())a.onBackPressed();assertTrue(a.qaCatalogOnly());});
+        }
+    }
     @Test public void decodeMp4(){decodeAndAdvance(0);}
     @Test public void decodeHls(){decodeAndAdvance(1);}
     @Test public void decodeDash(){decodeAndAdvance(2);}
