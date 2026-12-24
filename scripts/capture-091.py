@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Capture the original compiled APK on a clean Android emulator. No external media is requested."""
 import pathlib,re,subprocess,time,xml.etree.ElementTree as ET
-P="br.com.ultratv.nativeapp.qa099"
+P="br.com.ultratv.nativeapp.qa100"
 OUT=pathlib.Path("build/mobile-preview")
 OUT.mkdir(parents=True,exist_ok=True)
 def adb(*args, binary=False, timeout=35):
@@ -35,6 +35,10 @@ adb("shell","cmd","window","user-rotation","lock","0")
 adb("shell","am","start","-W","-n",P+"/br.com.ultratv.nativeapp.MainActivity")
 time.sleep(2)
 assert not any(e.get("text") in ("TV ao vivo","Rádios","Esportes") for e in nodes()),"Live/radio tabs must not exist"
+labels=("Início","Filmes","Séries","Desenhos","Animes","Doramas")
+visible={e.get("text") for e in nodes() if e.get("enabled")=="true" and (lambda b:len(b)==4 and b[2]>b[0] and b[3]>b[1])(list(map(int,re.findall(r"\d+",e.get("bounds","")))))}
+assert all(label in visible for label in labels),"Categorias principais devem estar visíveis sem gesto"
+print("PASS all six tabs visible without swipe",flush=True)
 shot("01-inicio")
 tap("Favoritos");shot("01b-favoritos");tap("Início");tap("Filmes")
 shot("02-filmes")

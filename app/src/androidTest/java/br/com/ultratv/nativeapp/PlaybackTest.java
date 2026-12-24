@@ -38,7 +38,7 @@ public class PlaybackTest {
                 assertNull(button(root,"TV ao vivo"));assertNull(button(root,"Agenda"));assertNull(button(root,"Carregar lista oficial • Brasil"));
                 series.performClick();assertTrue(series.isSelected());assertFalse(home.isSelected());list.performClick();assertTrue(list.isSelected());
                 a.onBackPressed();assertTrue(home.isSelected());
-                android.widget.LinearLayout nav=(android.widget.LinearLayout)home.getParent();String[] ordered={"Início","Filmes","Séries","Desenhos","Animes","Doramas"};assertEquals(ordered.length,nav.getChildCount());assertEquals(list.getParent(),settings.getParent());assertNull(button(root,"Rádios"));assertNull(button(root,"Esportes"));for(int i=0;i<ordered.length;i++)assertEquals(ordered[i],((android.widget.Button)nav.getChildAt(i)).getText().toString());
+                String[] ordered={"Início","Filmes","Séries","Desenhos","Animes","Doramas"};assertArrayEquals(ordered,a.qaPrimaryLabels());assertEquals(list.getParent(),settings.getParent());assertNull(button(root,"Rádios"));assertNull(button(root,"Esportes"));if(!tv(a))assertTrue("Categorias completas visíveis sem deslizar",a.qaPrimaryTabsVisible());
             });
         }
     }
@@ -825,7 +825,13 @@ public class PlaybackTest {
             android.graphics.Bitmap sample=android.graphics.Bitmap.createBitmap(64,96,android.graphics.Bitmap.Config.ARGB_8888);
             sample.eraseColor(0xff214454);java.io.ByteArrayOutputStream jpeg=new java.io.ByteArrayOutputStream();sample.compress(android.graphics.Bitmap.CompressFormat.JPEG,90,jpeg);sample.recycle();
             store.writeArtwork(artworkId,new ArtworkCore.Record("Sinopse QA do catálogo importado",jpeg.toByteArray()));
+            BulkCatalog.Title watchedTitle=BulkCatalog.search(ctx,profile,"Animes","Outro",0,1).get(0);
+            LibraryCore.Entry watched=BulkCatalog.items(ctx,profile,watchedTitle.id,1,0,1).get(0).entry(watchedTitle);watched.position=120000;watched.lastDuration=600000;watched.lastPlayed=1000;
+            store.write(java.util.Collections.singletonList(watched));
             try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+                AtomicBoolean homeReady=new AtomicBoolean(false);long homeEnd=SystemClock.elapsedRealtime()+8000;
+                while(SystemClock.elapsedRealtime()<homeEnd&&!homeReady.get()){scenario.onActivity(a->{android.view.View root=a.getWindow().getDecorView();homeReady.set(a.qaImportedFirst()&&root.findViewWithTag("bulk:1")!=null&&root.findViewWithTag("bulk:3")==null&&containsText(root,"Continuar assistindo")&&containsText(root,"Outro título"));});if(!homeReady.get())SystemClock.sleep(100);}
+                assertTrue("Catálogo importado deve preceder sugestões e não repetir título em andamento",homeReady.get());
                 scenario.onActivity(a->{android.view.View root=a.getWindow().getDecorView();button(root,"Busca geral").performClick();findEdit(root).setText("Auróra");});
                 AtomicBoolean results=new AtomicBoolean(false);long end=SystemClock.elapsedRealtime()+8000;
                 while(SystemClock.elapsedRealtime()<end&&!results.get()){scenario.onActivity(a->{android.view.View root=a.getWindow().getDecorView();android.view.View art=root.findViewWithTag("bulk-art:1");results.set(art instanceof android.widget.ImageView&&((android.widget.ImageView)art).getDrawable()!=null&&button(root,"Busca QA Aurora\nFilmes")!=null&&button(root,"Busca QA Aurora\n1 temp. · 1 ep.\nDoramas")!=null&&!containsText(root,"Outro título"));});if(!results.get())SystemClock.sleep(100);}
@@ -849,7 +855,7 @@ public class PlaybackTest {
             awaitLocalFrame(scenario);java.util.concurrent.atomic.AtomicLong baseline=new java.util.concurrent.atomic.AtomicLong();
             scenario.onActivity(a->{baseline.set(a.qaFirstFrameMs());assertTrue(baseline.get()>=0);a.qaSetPlaybackMode("QUICK");a.startQa(0);assertTrue(a.qaStartupBuffer()==750||a.qaStartupBuffer()==1000);assertTrue(a.qaVideoLimit()<=1080);});
             awaitLocalFrame(scenario);
-            scenario.onActivity(a->{assertTrue(a.qaFirstFrameMs()>=0);System.out.println("QA_STARTUP auto_ms="+baseline.get()+" quick_ms="+a.qaFirstFrameMs()+" buffer_ms="+a.qaStartupBuffer());});
+            scenario.onActivity(a->{assertTrue(a.qaFirstFrameMs()>=0);android.util.Log.i("UltraCineQA","QA_STARTUP auto_ms="+baseline.get()+" quick_ms="+a.qaFirstFrameMs()+" buffer_ms="+a.qaStartupBuffer());});
         }finally{PlaybackTuning.save(ctx,old);}
     }
     @Test public void decodeMp4(){decodeAndAdvance(0);}

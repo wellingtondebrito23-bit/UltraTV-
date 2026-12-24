@@ -146,6 +146,7 @@ public class MainActivity extends Activity {
     private final List<View> videoActions=new ArrayList<>();
     private LinearLayout outer, root, catalog, playerBox, filters, primaryNav, workspace, libraryPane, resumePanel;
     private View navScroll, playerControls;
+    private final List<Button> primaryTabs=new ArrayList<>();private int navColumns=0,homeImportedInsertAt=0;
     private boolean pipMode=false, vodLandscape=false, qaTvCinema=false;
     private int previousOrientation=android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
     private TextView playerStatus;
@@ -386,8 +387,10 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams headLp=new LinearLayout.LayoutParams(-1,-2);headLp.bottomMargin=px(8);root.addView(header,headLp);
         LinearLayout brand=horizontal();brand.setPadding(px(2),px(2),px(2),px(2));header.addView(brand,new LinearLayout.LayoutParams(-1,-2));
         TextView logo=text("▶ UltraCine",isTv?24:21,TEXT,true);android.text.SpannableString brandText=new android.text.SpannableString("▶ UltraCine");brandText.setSpan(new android.text.style.ForegroundColorSpan(ACCENT),0,1,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);logo.setText(brandText);logo.setSingleLine(true);logo.setEllipsize(TextUtils.TruncateAt.END);brand.addView(logo,isTv?new LinearLayout.LayoutParams(-2,-2):new LinearLayout.LayoutParams(0,-2,1));
-        HorizontalScrollView sc=new HorizontalScrollView(this);sc.setHorizontalScrollBarEnabled(false);sc.setFillViewport(false);sc.addView(primaryNav);navScroll=sc;
-        if(isTv){LinearLayout.LayoutParams np=new LinearLayout.LayoutParams(0,-2,1);np.setMargins(px(15),0,px(7),0);brand.addView(sc,np);}else header.addView(sc,new LinearLayout.LayoutParams(-1,-2));
+        if(isTv){
+            HorizontalScrollView sc=new HorizontalScrollView(this);sc.setHorizontalScrollBarEnabled(false);sc.setFillViewport(false);sc.addView(primaryNav);navScroll=sc;
+            LinearLayout.LayoutParams np=new LinearLayout.LayoutParams(0,-2,1);np.setMargins(px(15),0,px(7),0);brand.addView(sc,np);
+        }else{navScroll=primaryNav;header.addView(primaryNav,new LinearLayout.LayoutParams(-1,-2));}
         Button searchAction=button("",()->{select("Todos");search.requestFocus();if(!isTv)((android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(search,android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);});
         headerAction(brand,searchAction,"Busca geral",true);
         favoritesShortcut=button("",()->select("Favoritos"));headerAction(brand,favoritesShortcut,"Favoritos",true);
@@ -432,15 +435,33 @@ public class MainActivity extends Activity {
         
         libraryScroll=new ScrollView(this);catalog=new LinearLayout(this);catalog.setOrientation(LinearLayout.VERTICAL);libraryScroll.addView(catalog);libraryPane.addView(libraryScroll,new LinearLayout.LayoutParams(-1,0,1));
         resumePanel=new LinearLayout(this);resumePanel.setOrientation(LinearLayout.VERTICAL);root.addView(resumePanel,new LinearLayout.LayoutParams(-1,-2));resumePanel.setVisibility(View.GONE);
-        for(int i=0;i<navLabels.length;i++){final String target=navTargets[i];Button b=button(navLabels[i],()->select(target));b.setTag(target);b.setId(View.generateViewId());navAppearance(b);
-            if(isTv){b.setPadding(px(10),px(5),px(10),px(5));LinearLayout.LayoutParams navLp=new LinearLayout.LayoutParams(-2,px(44));navLp.rightMargin=px(3);primaryNav.addView(b,navLp);}
-            else{b.setPadding(px(12),px(4),px(12),px(4));b.setTextSize(14);b.setMinimumWidth(0);b.setMinWidth(0);b.setSingleLine(true);LinearLayout.LayoutParams navLp=new LinearLayout.LayoutParams(-2,px(44));navLp.rightMargin=px(3);primaryNav.addView(b,navLp);}}
-        if(isTv){for(int i=0;i<primaryNav.getChildCount();i++){
-            View item=primaryNav.getChildAt(i);
-            item.setNextFocusLeftId(primaryNav.getChildAt(Math.max(0,i-1)).getId());
-            item.setNextFocusRightId(primaryNav.getChildAt(Math.min(primaryNav.getChildCount()-1,i+1)).getId());
-        }}
+        for(int i=0;i<navLabels.length;i++){final String target=navTargets[i];Button tab=button(navLabels[i],()->select(target));tab.setTag(target);tab.setId(View.generateViewId());navAppearance(tab);primaryTabs.add(tab);}
+        layoutPrimaryNavigation();
         render();if(isTv)focusPrimary();resizePlayer();
+    }
+    private int primaryColumnCount(){
+        if(isTv)return navLabels.length;
+        Configuration c=getResources().getConfiguration();float scale=Math.max(1f,c.fontScale);
+        return c.screenWidthDp>=620*scale?6:c.screenWidthDp>=280*scale?3:2;
+    }
+    private void layoutPrimaryNavigation(){
+        if(primaryNav==null||primaryTabs.isEmpty())return;
+        int count=primaryColumnCount();if(count==navColumns)return;navColumns=count;
+        for(Button tab:primaryTabs)if(tab.getParent() instanceof ViewGroup)((ViewGroup)tab.getParent()).removeView(tab);
+        primaryNav.removeAllViews();primaryNav.setOrientation(count==6?LinearLayout.HORIZONTAL:LinearLayout.VERTICAL);
+        int height=isTv?44:Math.max(44,Math.round(40*Math.max(1f,getResources().getConfiguration().fontScale)));
+        LinearLayout row=primaryNav;
+        for(int i=0;i<primaryTabs.size();i++){
+            if(count<6&&i%count==0){row=horizontal();primaryNav.addView(row,new LinearLayout.LayoutParams(-1,-2));}
+            Button tab=primaryTabs.get(i);
+            LinearLayout.LayoutParams lp;
+            if(isTv){tab.setPadding(px(10),px(5),px(10),px(5));lp=new LinearLayout.LayoutParams(-2,px(height));lp.rightMargin=px(3);}
+            else{tab.setPadding(px(3),px(2),px(3),px(2));tab.setTextSize(14);tab.setMinimumWidth(0);tab.setMinWidth(0);tab.setSingleLine(false);tab.setMaxLines(2);tab.setGravity(Gravity.CENTER);lp=new LinearLayout.LayoutParams(0,px(height),1);lp.setMargins(px(2),px(1),px(2),px(1));}
+            row.addView(tab,lp);
+        }
+        if(isTv)for(int i=0;i<primaryTabs.size();i++){
+            View tab=primaryTabs.get(i);tab.setNextFocusLeftId(primaryTabs.get(Math.max(0,i-1)).getId());tab.setNextFocusRightId(primaryTabs.get(Math.min(primaryTabs.size()-1,i+1)).getId());
+        }
     }
     private Button primaryButton(String label,Runnable action){
         Button b=button(label,action);b.setTypeface(Typeface.DEFAULT,Typeface.BOLD);b.setTextColor(0xff071522);
@@ -547,7 +568,7 @@ public class MainActivity extends Activity {
         if(inPip){outer.setPadding(0,0,0,0);video.hideController();video.setUseController(false);}
         else{applyPadding();video.setUseController(true);if(!fullscreen)render();}
     }
-    @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);if(workspace!=null){arrangeWorkspace();resizePlayer();applyPadding();if(!fullscreen&&!pipMode&&posterSection())render();}}
+    @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);if(workspace!=null){layoutPrimaryNavigation();arrangeWorkspace();resizePlayer();applyPadding();if(!fullscreen&&!pipMode&&posterSection())render();}}
     private String guideTime(long time){
         return new java.text.SimpleDateFormat("dd/MM HH:mm",new Locale("pt","BR")).format(new Date(time));
     }
@@ -1021,10 +1042,8 @@ public class MainActivity extends Activity {
     private void focusPrimary(){
         if(primaryNav==null||primaryNav.getVisibility()!=View.VISIBLE)return;
         if("Favoritos".equals(filter)&&favoritesShortcut!=null){favoritesShortcut.requestFocus();return;}
-        for(int i=0;i<primaryNav.getChildCount();i++){
-            View v=primaryNav.getChildAt(i);if(filter.equals(v.getTag())){v.requestFocus();return;}
-        }
-        if(primaryNav.getChildCount()>0)primaryNav.getChildAt(0).requestFocus();
+        for(Button v:primaryTabs)if(filter.equals(v.getTag())){v.requestFocus();return;}
+        if(!primaryTabs.isEmpty())primaryTabs.get(0).requestFocus();
     }
     private final Runnable refreshCatalog=()->render();
     private void openEntry(LibraryCore.Entry e){openEntry(e,null);}
@@ -1248,10 +1267,12 @@ public class MainActivity extends Activity {
     }
     private void renderHome(){
         List<LibraryCore.Entry> resume=OnDemandCore.resume(entries,8),suggested=OnDemandCore.suggested(entries,12),recent=OnDemandCore.recent(entries,8);
-        LibraryCore.Entry feature=OnDemandCore.featured(entries);
-        if(feature!=null&&!resume.contains(feature)){homeFeature(feature);suggested.remove(feature);}
+        boolean imported=bulkAvailable();LibraryCore.Entry feature=imported?null:OnDemandCore.featured(entries);
+        recent.removeIf(resume::contains);suggested.removeIf(e->resume.contains(e)||recent.contains(e)||(imported&&BulkCatalog.imported(e)));
+        if(feature!=null&&!resume.contains(feature)&&!recent.contains(feature)){homeFeature(feature);suggested.remove(feature);}
         if(!resume.isEmpty()){homeShelf("Continuar assistindo",resume,true);if(OnDemandCore.resume(entries,9).size()>8)add(catalog,button("Ver todos em andamento",()->select("Continuar")));}
-        if(!suggested.isEmpty())homeShelf("Sugestões para você",suggested,false);
+        homeImportedInsertAt=catalog.getChildCount();
+        if(!suggested.isEmpty())homeShelf(imported?"Outras sugestões da biblioteca":"Sugestões para você",suggested,false);
         if(!recent.isEmpty())homeShelf("Assistidos recentemente",recent,false);
         if(resume.isEmpty()&&suggested.isEmpty()&&recent.isEmpty()&&feature==null&&!bulkAvailable())catalog.addView(text("Nenhum vídeo neste perfil. Importe fontes autorizadas nas configurações.",14,MUTED,false));
     }
@@ -1263,7 +1284,7 @@ public class MainActivity extends Activity {
         boolean detail=selectedTitle!=null||open!=null;boolean home=OnDemandCore.HOME.equals(filter);boolean emptyLive=liveWorkspace()&&index().groups("TV ao vivo").isEmpty();
         if(!fullscreen&&!pipMode)arrangeWorkspace();
         if(!fullscreen&&!pipMode){search.setVisibility(detail||home||emptyLive?View.GONE:View.VISIBLE);filterScroll.setVisibility(View.GONE);sectionHead.setVisibility(detail||home||emptyLive?View.GONE:View.VISIBLE);}
-        for(int i=0;i<primaryNav.getChildCount();i++){View v=primaryNav.getChildAt(i);if(v instanceof Button){boolean active=filter.equals(v.getTag());bStyle((Button)v,active);v.setSelected(active);}}
+        for(Button v:primaryTabs){boolean active=filter.equals(v.getTag());bStyle(v,active);v.setSelected(active);}
         if(favoritesShortcut!=null){boolean active="Favoritos".equals(filter);favoritesShortcut.setSelected(active);bStyle(favoritesShortcut,active);}
         guideLabels.clear();shownSources.clear();liveGuideInfo=null;groupButton=null;sortButton=null;catalog.removeAllViews();
         if(selectedTitle!=null){renderTitle(selectedTitle);return;}
@@ -1537,16 +1558,17 @@ public class MainActivity extends Activity {
         boolean home=OnDemandCore.HOME.equals(filter),global="Todos".equals(filter);
         if(fullscreen||pipMode||selectedTitle!=null||selectedSeries!=null||!bulkAvailable()||(!home&&!global&&!BulkCatalog.CATEGORIES.contains(filter)))return;
         final String p=profileState.active,cat=home||global?null:filter,q=search.getText().toString(),group=global?null:bulkGroup;final int offset=bulkOffset,revision=bulkRevision;
+        final Set<String> homeHistory=new HashSet<>();if(home)for(LibraryCore.Entry e:entries)if(BulkCatalog.imported(e)&&(e.position>0||e.lastPlayed>0))try{homeHistory.add(ArtworkCore.entry(e));}catch(IllegalArgumentException ignored){}
         if(!home){total.setText("Biblioteca + catálogo local");search.setHint(global?"Buscar em todas as categorias":"Buscar título");}
 
         final LinearLayout section=new LinearLayout(this);section.setOrientation(LinearLayout.VERTICAL);
-        TextView heading=text(home?"Explore o catálogo":global?"Resultados do catálogo importado":"Catálogo importado",18,TEXT,true);heading.setPadding(px(6),px(16),px(6),px(8));section.addView(heading);catalog.addView(section);
+        TextView heading=text(home?"Explore o catálogo":global?"Resultados do catálogo importado":"Catálogo importado",18,TEXT,true);heading.setPadding(px(6),px(16),px(6),px(8));section.addView(heading);if(home)catalog.addView(section,Math.min(homeImportedInsertAt,catalog.getChildCount()));else catalog.addView(section);
         if(!home&&!global){Button groups=anchor(button(group==null?"Todas as categorias internas":"Categoria: "+LibraryCore.truncate(group,40),()->showBulkGroups(cat)), "bulk:groups");groups.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);section.addView(groups,new LinearLayout.LayoutParams(-1,-2));}
         if(global&&q.trim().isEmpty()){section.addView(text("Digite um título para pesquisar filmes, séries, desenhos, animes e doramas.",14,MUTED,false));return;}
         TextView loading=text("Carregando…",14,MUTED,false);section.addView(loading);
         bulkWorker.execute(()->{
             List<BulkCatalog.Title> result;boolean error=false;
-            try{result=home?BulkCatalog.suggestions(this,p):BulkCatalog.search(this,p,cat,group,q,offset,BulkCatalog.PAGE+1);}catch(Exception ex){result=Collections.emptyList();error=true;}
+            try{result=home?BulkCatalog.suggestions(this,p):BulkCatalog.search(this,p,cat,group,q,offset,BulkCatalog.PAGE+1);if(home)result.removeIf(t->t.artworkId!=null&&homeHistory.contains(t.artworkId));}catch(Exception ex){result=Collections.emptyList();error=true;}
             final List<BulkCatalog.Title> titles=result;final boolean failed=error;
             handler.post(()->{if(ticket!=bulkGeneration||!bulkCurrent(p,revision)||section.getParent()!=catalog)return;
                 section.removeView(loading);
@@ -1557,7 +1579,7 @@ public class MainActivity extends Activity {
                         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,px(isTv?132:118),1);lp.setMargins(px(4),px(4),px(4),px(4));row.addView(card,lp);
                     }for(int j=Math.min(n,i+cols);j<i+cols;j++)row.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
                 }
-                if(n==0)section.addView(text("Nenhum resultado no catálogo importado.",14,MUTED,false));
+                if(n==0)section.addView(text(home?"Explore as categorias para encontrar mais títulos.":"Nenhum resultado no catálogo importado.",14,MUTED,false));
                 if(isTv&&bulkPendingFocus!=null){String pending=bulkPendingFocus;bulkPendingFocus=null;restoreCatalogFocus(pending);}
                 if(!home&&(offset>0||titles.size()>BulkCatalog.PAGE)){LinearLayout nav=horizontal();section.addView(nav);if(offset>0)add(nav,button("Página anterior",()->{bulkOffset=Math.max(0,offset-BulkCatalog.PAGE);render();libraryScroll.scrollTo(0,0);}));if(titles.size()>BulkCatalog.PAGE)add(nav,button("Próxima página",()->{bulkOffset=offset+BulkCatalog.PAGE;render();libraryScroll.scrollTo(0,0);}));}
             });
@@ -2030,6 +2052,19 @@ public class MainActivity extends Activity {
     boolean qaPlayWhenReady(){return player!=null&&player.getPlayWhenReady();}
     boolean qaPlayerPresent(){return player!=null;}
     boolean qaChromeOverVideo(){return videoStage!=null&&playerChrome!=null&&playerChrome.getParent()==videoStage&&video.getParent()==videoStage;}
+    String[] qaPrimaryLabels(){String[] labels=new String[primaryTabs.size()];for(int i=0;i<labels.length;i++)labels[i]=primaryTabs.get(i).getText().toString();return labels;}
+    boolean qaPrimaryTabsVisible(){
+        if(primaryTabs.size()!=navLabels.length)return false;
+        for(Button tab:primaryTabs){android.graphics.Rect visible=new android.graphics.Rect();if(!tab.isShown()||tab.getWidth()<=0||tab.getHeight()<=0||!tab.getGlobalVisibleRect(visible)||visible.width()<tab.getWidth()-1||visible.height()<tab.getHeight()-1)return false;}
+        return true;
+    }
+    boolean qaImportedFirst(){
+        int imported=-1,other=-1;
+        for(int i=0;i<catalog.getChildCount();i++){View v=catalog.getChildAt(i);
+            if(v instanceof LinearLayout){LinearLayout row=(LinearLayout)v;if(row.getChildCount()>0&&row.getChildAt(0) instanceof TextView&&"Explore o catálogo".contentEquals(((TextView)row.getChildAt(0)).getText()))imported=i;}
+            if(v instanceof TextView&&"Outras sugestões da biblioteca".contentEquals(((TextView)v).getText()))other=i;
+        }return imported>=0&&(other<0||imported<other);
+    }
     long qaFirstFrameMs(){return firstFrameMs;}
     int qaStartupBuffer(){return activePolicy==null?0:activePolicy.startMs;}
     float qaPlaybackSpeed(){return player==null?0:player.getPlaybackParameters().speed;}

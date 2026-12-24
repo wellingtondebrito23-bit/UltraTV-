@@ -1,3 +1,10 @@
+# UltraCine 1.00 RC1 — homologação
+
+- Navegação móvel adaptativa, sem esconder categorias: 2, 3 ou 6 colunas conforme espaço e escala de texto. Barra horizontal de Android TV preservada.
+- Na presença do catálogo privado, continuar assistindo e explorar catálogo aparecem antes das demais sugestões; títulos retomáveis não são repetidos nas outras prateleiras.
+- Medições reais do primeiro quadro em AUTO e QUICK são recolhidas no relatório de instrumentação, sem pressupor ganho universal.
+- Nenhuma fonte privada é publicada. A instalação física, catálogo autorizado e metadados oficiais continuam pendentes.
+
 # UltraCine 0.99 — homologação
 
 - Capas locais do catálogo importado reaproveitadas nas buscas e sugestões; cache de miniaturas de até 4 MiB por instância, invalidado em troca de perfil e edição.
