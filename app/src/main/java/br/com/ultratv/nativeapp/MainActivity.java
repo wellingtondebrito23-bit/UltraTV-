@@ -39,6 +39,27 @@ public class MainActivity extends Activity {
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final ExecutorService artworkWorker=new ThreadPoolExecutor(1,1,0L,TimeUnit.MILLISECONDS,new ArrayBlockingQueue<Runnable>(32),new ThreadPoolExecutor.DiscardOldestPolicy());
+    private final android.util.LruCache<String,android.graphics.Bitmap> artworkThumbs=new android.util.LruCache<String,android.graphics.Bitmap>(4*1024*1024){
+        @Override protected int sizeOf(String key,android.graphics.Bitmap b){return b.getAllocationByteCount();}
+    };
+    private interface ThumbSink{void accept(android.graphics.Bitmap bitmap);}
+    private void requestArtworkThumb(String id,int size,View bound,ThumbSink sink){
+        SecureLibrary target=store;String profile=profileState.active;
+        if(id==null||target==null||!target.hasArtwork(id))return;
+        String key=profile+"|"+id+"|"+size;android.graphics.Bitmap cached=artworkThumbs.get(key);
+        if(cached!=null){sink.accept(cached);return;}
+        bound.post(()->{
+            if(isDestroyed()||store!=target||!profile.equals(profileState.active)||!bound.isAttachedToWindow()||artworkWorker.isShutdown())return;
+            artworkWorker.submit(()->{
+                android.graphics.Bitmap bitmap=null;try{bitmap=PosterDecoder.preview(target.readArtwork(id),size);}catch(Exception ignored){}
+                android.graphics.Bitmap result=bitmap;if(result==null)return;
+                runOnUiThread(()->{
+                    if(isDestroyed()||store!=target||!profile.equals(profileState.active)||!bound.isAttachedToWindow()){result.recycle();return;}
+                    artworkThumbs.put(key,result);sink.accept(result);
+                });
+            });
+        });
+    }
     private ArtworkPending artworkPending;
     private String syncOrigin="",syncCode="";
     private final LinkedHashMap<String,Long> knownSync=new LinkedHashMap<>();
@@ -799,7 +820,7 @@ public class MainActivity extends Activity {
                 if(next.restricted())for(Iterator<LibraryCore.Entry> it=rows.iterator();it.hasNext();)if(!LibraryCore.permitted(it.next().url,false))it.remove();
                 GuideCore.Guide loaded;try{loaded=targetStore.readGuide();}catch(Exception e){loaded=GuideCore.empty();}
                 final GuideCore.Guide newGuide=loaded;profileMetaStore.writeProfiles(next);
-                runOnUiThread(()->{busy=false;switchingProfile=false;if(isDestroyed())return;stop(false);clearSync();pendingOfficial=Collections.emptyList();profileState=next;store=targetStore;entries.clear();entries.addAll(rows);if(!next.restricted())OpenCatalog.addMissing(entries);invalidateCatalog();guide=newGuide;writable=true;liveGroup=null;liveView="Todos";lastGuideUrl=null;select(OnDemandCore.HOME);focusPrimary();message("Perfil ativo: "+next.current().name);});
+                runOnUiThread(()->{busy=false;switchingProfile=false;if(isDestroyed())return;stop(false);clearSync();pendingOfficial=Collections.emptyList();profileState=next;artworkThumbs.evictAll();store=targetStore;entries.clear();entries.addAll(rows);if(!next.restricted())OpenCatalog.addMissing(entries);invalidateCatalog();guide=newGuide;writable=true;liveGroup=null;liveView="Todos";lastGuideUrl=null;select(OnDemandCore.HOME);focusPrimary();message("Perfil ativo: "+next.current().name);});
             }catch(Exception e){runOnUiThread(()->{busy=false;switchingProfile=false;if(!isDestroyed())message("Perfil indisponível. Troca cancelada; dados anteriores preservados.");});}
         });
     }
@@ -869,7 +890,7 @@ public class MainActivity extends Activity {
     }
     private void playbackModeDialog(){
         PlaybackPolicy.Mode[] modes=PlaybackPolicy.Mode.values();
-        String[] labels=new String[]{"Automático • adapta à fonte","Equilibrado • preferência até 1080p","Economia de dados • preferência até 480p"};
+        String[] labels=new String[]{"Automático • adapta à fonte","Equilibrado • preferência até 1080p","Economia de dados • preferência até 480p","Início rápido • buffer inicial reduzido"};
         new AlertDialog.Builder(this).setTitle("Modo de reprodução")
             .setSingleChoiceItems(labels,PlaybackTuning.mode(this).ordinal(),(dialog,which)->{
                 if(which<0||which>=modes.length)return;
@@ -1039,22 +1060,11 @@ public class MainActivity extends Activity {
     }
     private void attachPoster(Button card,String id){attachPoster(card,id,isTv?112:90,isTv?138:112);}
     private void attachPoster(Button card,String id,int maxWidth,int maxHeight){
-        SecureLibrary target=store;if(target==null||!target.hasArtwork(id))return;
-        card.post(()->{
-            if(isDestroyed()||store!=target||!card.isAttachedToWindow()||artworkWorker.isShutdown())return;
-            artworkWorker.submit(()->{
-                android.graphics.Bitmap bitmap=null;
-                try{bitmap=PosterDecoder.preview(target.readArtwork(id),180);}catch(Exception ignored){}
-                android.graphics.Bitmap result=bitmap;
-                if(result==null)return;
-                runOnUiThread(()->{
-                    if(isDestroyed()||store!=target||!card.isAttachedToWindow()){result.recycle();return;}
-                    android.graphics.drawable.BitmapDrawable d=new android.graphics.drawable.BitmapDrawable(getResources(),result);
-                    int maxW=px(maxWidth),maxH=px(maxHeight);float scale=Math.min((float)maxW/result.getWidth(),(float)maxH/result.getHeight());
-                    d.setBounds(0,0,Math.max(1,(int)(result.getWidth()*scale)),Math.max(1,(int)(result.getHeight()*scale)));
-                    card.setCompoundDrawablePadding(px(6));card.setCompoundDrawables(null,d,null,null);card.setGravity(Gravity.CENTER);
-                });
-            });
+        requestArtworkThumb(id,180,card,result->{
+            android.graphics.drawable.BitmapDrawable d=new android.graphics.drawable.BitmapDrawable(getResources(),result);
+            int maxW=px(maxWidth),maxH=px(maxHeight);float scale=Math.min((float)maxW/result.getWidth(),(float)maxH/result.getHeight());
+            d.setBounds(0,0,Math.max(1,(int)(result.getWidth()*scale)),Math.max(1,(int)(result.getHeight()*scale)));
+            card.setCompoundDrawablePadding(px(6));card.setCompoundDrawables(null,d,null,null);card.setGravity(Gravity.CENTER);
         });
     }
     private void renderArtwork(LinearLayout parent,String id){
@@ -1112,7 +1122,7 @@ public class MainActivity extends Activity {
                 if(picked!=null)try(InputStream in=getContentResolver().openInputStream(picked)){poster=PosterDecoder.normalize(in);}
                 ArtworkCore.Record record=new ArtworkCore.Record(synopsis,poster);
                 target.writeArtwork(id,record);
-                runOnUiThread(()->{busy=false;if(!isDestroyed()&&store==target&&profile.equals(profileState.active)){render();message("Apresentação local salva.");}});
+                runOnUiThread(()->{busy=false;if(!isDestroyed()&&store==target&&profile.equals(profileState.active)){artworkThumbs.evictAll();render();message("Apresentação local salva.");}});
             }catch(Exception e){runOnUiThread(()->{busy=false;if(!isDestroyed())message("Não foi possível salvar. Confira o formato, tamanho da imagem e espaço local; os dados anteriores foram preservados.");});}
         });
     }
@@ -1196,16 +1206,7 @@ public class MainActivity extends Activity {
     }
     private void loadHomeArt(ImageView image,LibraryCore.Entry entry,int size){
         SecureLibrary target=store;String id=ArtworkCore.entry(entry);
-        if(target!=null&&target.hasArtwork(id)){
-            image.post(()->{
-                if(isDestroyed()||store!=target||!image.isAttachedToWindow()||artworkWorker.isShutdown())return;
-                artworkWorker.submit(()->{
-                    android.graphics.Bitmap bitmap=null;try{bitmap=PosterDecoder.preview(target.readArtwork(id),size);}catch(Exception ignored){}
-                    android.graphics.Bitmap result=bitmap;if(result==null)return;
-                    runOnUiThread(()->{if(isDestroyed()||store!=target||!image.isAttachedToWindow()){result.recycle();return;}image.setImageBitmap(result);});
-                });
-            });return;
-        }
+        if(target!=null&&target.hasArtwork(id)){requestArtworkThumb(id,size,image,image::setImageBitmap);return;}
         int illustration=OpenCatalog.illustration(entry);
         if(illustration>=0)try(java.io.InputStream in=getAssets().open("posters/poster-"+illustration+".jpg")){image.setImageBitmap(android.graphics.BitmapFactory.decodeStream(in));}catch(Exception ignored){}
     }
@@ -1552,8 +1553,8 @@ public class MainActivity extends Activity {
                 if(failed){section.addView(text("Catálogo indisponível. Reimporte o arquivo nas configurações.",14,MUTED,false));return;}
                 int n=Math.min(titles.size(),BulkCatalog.PAGE);int cols=columns();
                 for(int i=0;i<n;i+=cols){LinearLayout row=horizontal();section.addView(row,new LinearLayout.LayoutParams(-1,-2));
-                    for(int j=i;j<Math.min(n,i+cols);j++){BulkCatalog.Title t=titles.get(j);Button b=anchor(bulkCard(t,home||global), "bulk:"+t.id);
-                        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,px(isTv?132:118),1);lp.setMargins(px(4),px(4),px(4),px(4));row.addView(b,lp);
+                    for(int j=i;j<Math.min(n,i+cols);j++){BulkCatalog.Title t=titles.get(j);FrameLayout card=bulkCard(t,home||global);
+                        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,px(isTv?132:118),1);lp.setMargins(px(4),px(4),px(4),px(4));row.addView(card,lp);
                     }for(int j=Math.min(n,i+cols);j<i+cols;j++)row.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
                 }
                 if(n==0)section.addView(text("Nenhum resultado no catálogo importado.",14,MUTED,false));
@@ -1566,12 +1567,18 @@ public class MainActivity extends Activity {
         int color="Doramas".equals(category)?0xff382b48:"Animes".equals(category)?0xff273d58:"Infantil".equals(category)?0xff234741:"Séries".equals(category)?0xff2b3558:0xff1c374a;
         GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{color,0xff111c2c,0xff0b1421});d.setCornerRadius(dp(13));d.setStroke(px(focused?3:1),focused?ACCENT:0x77678da8);return d;
     }
-    private Button bulkCard(BulkCatalog.Title title,boolean showCategory){
+    private FrameLayout bulkCard(BulkCatalog.Title title,boolean showCategory){
         String name=title.label()+(showCategory?"\n"+CatalogPresentation.category(title.category):"");
-        Button b=button(name,()->showBulkTitle(title));b.setGravity(Gravity.BOTTOM|Gravity.START);b.setTypeface(Typeface.DEFAULT,Typeface.BOLD);b.setPadding(px(10),px(8),px(10),px(10));b.setMaxLines(4);b.setEllipsize(TextUtils.TruncateAt.END);
+        Button b=anchor(button(name,()->showBulkTitle(title)),"bulk:"+title.id);b.setGravity(Gravity.BOTTOM|Gravity.START);b.setTypeface(Typeface.DEFAULT,Typeface.BOLD);b.setPadding(px(10),px(8),px(10),px(10));b.setMaxLines(4);b.setEllipsize(TextUtils.TruncateAt.END);
         int split=name.indexOf('\n');if(split>=0){android.text.SpannableString label=new android.text.SpannableString(name);label.setSpan(new android.text.style.RelativeSizeSpan(.82f),split+1,name.length(),android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);label.setSpan(new android.text.style.ForegroundColorSpan(MUTED),split+1,name.length(),android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);b.setText(label);}
         StateListDrawable bg=new StateListDrawable();bg.addState(new int[]{android.R.attr.state_focused},bulkCardBackground(title.category,true));bg.addState(new int[]{android.R.attr.state_pressed},bulkCardBackground(title.category,true));bg.addState(new int[]{},bulkCardBackground(title.category,false));b.setBackground(bg);
-        return b;
+        FrameLayout frame=new FrameLayout(this);frame.setBackground(bulkCardBackground(title.category,false));frame.setClipToOutline(true);
+        ImageView picture=new ImageView(this);picture.setScaleType(ImageView.ScaleType.CENTER_CROP);picture.setAlpha(.9f);picture.setTag("bulk-art:"+title.id);picture.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        frame.addView(picture,new FrameLayout.LayoutParams(-1,-1));frame.addView(b,new FrameLayout.LayoutParams(-1,-1));
+        requestArtworkThumb(title.artworkId,320,picture,bitmap->{
+            picture.setImageBitmap(bitmap);StateListDrawable shade=new StateListDrawable();
+            shade.addState(new int[]{android.R.attr.state_focused},homeShade(true));shade.addState(new int[]{android.R.attr.state_pressed},homeShade(true));shade.addState(new int[]{},homeShade(false));b.setBackground(shade);
+        });return frame;
     }
     private void showBulkGroups(String category){
         final String p=profileState.active;final int rev=bulkRevision;
@@ -2023,6 +2030,7 @@ public class MainActivity extends Activity {
     boolean qaPlayWhenReady(){return player!=null&&player.getPlayWhenReady();}
     boolean qaPlayerPresent(){return player!=null;}
     boolean qaChromeOverVideo(){return videoStage!=null&&playerChrome!=null&&playerChrome.getParent()==videoStage&&video.getParent()==videoStage;}
+    long qaFirstFrameMs(){return firstFrameMs;}
     int qaStartupBuffer(){return activePolicy==null?0:activePolicy.startMs;}
     float qaPlaybackSpeed(){return player==null?0:player.getPlaybackParameters().speed;}
     int qaResizeMode(){return video.getResizeMode();}
@@ -2034,5 +2042,5 @@ public class MainActivity extends Activity {
     boolean qaCinemaMode(){return fullscreen&&player!=null;}
 
     @Override public void onBackPressed(){if(vodLandscape||qaTvCinema||isTv&&fullscreen&&!qaMode&&vodEntry(current)){stop(true);return;}if(fullscreen){toggleFullscreen();return;}if(player!=null){stop(true);return;}if(selectedTitle!=null||selectedSeries!=null){backCatalog();return;}if(!OnDemandCore.HOME.equals(filter)){select(OnDemandCore.HOME);focusPrimary();return;}super.onBackPressed();}
-    @Override protected void onDestroy(){clearBackupPass();clearSync();handler.removeCallbacksAndMessages(null);stop(false);worker.shutdownNow();bulkWorker.shutdownNow();artworkWorker.shutdownNow();artworkPending=null;super.onDestroy();}
+    @Override protected void onDestroy(){clearBackupPass();clearSync();handler.removeCallbacksAndMessages(null);stop(false);worker.shutdownNow();bulkWorker.shutdownNow();artworkWorker.shutdownNow();artworkThumbs.evictAll();artworkPending=null;super.onDestroy();}
 }

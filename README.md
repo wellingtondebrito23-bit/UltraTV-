@@ -1,3 +1,9 @@
+# UltraCine 0.99 — homologação
+
+- Capas locais do catálogo importado reaproveitadas nas buscas e sugestões; cache de miniaturas de até 4 MiB por instância, invalidado em troca de perfil e edição.
+- Modo opcional Início rápido: buffer inicial VOD de 750 ms (1000 ms em dispositivos de pouca memória), com seleção preferencial até 1080p. O modo Automático permanece padrão. O tempo real depende da fonte e do aparelho.
+- Testes de catálogo, sinopse, navegação e primeiro quadro usam fixtures sintéticas; nenhuma URL real é publicada. Capas e sinopses oficiais requerem fonte autorizada. Instalação física ainda precisa ser validada.
+
 # UltraCine Android / Android TV 0.98-alpha
 
 ## Revisão 0.98 r2 — estabilização dos testes de diálogos

@@ -806,6 +806,7 @@ public class PlaybackTest {
         android.content.Context ctx=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getTargetContext();
         String profile=ProfileCore.OWNER;SecureLibrary store=new SecureLibrary(ctx);java.util.List<LibraryCore.Entry> before=store.read();
         assertFalse(BulkCatalog.available(ctx,profile));java.io.File tmp=java.io.File.createTempFile("catalog-search-", ".sqlite",ctx.getCacheDir());
+        String artworkId=null;
         try{
             try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(tmp,null)){
                 db.execSQL("PRAGMA user_version=1");db.execSQL("CREATE TABLE titles(id INTEGER PRIMARY KEY,category TEXT,group_name TEXT,title TEXT,sort_key TEXT,episode_count INT,season_count INT)");
@@ -819,21 +820,37 @@ public class PlaybackTest {
                 zip.putNextEntry(new java.util.zip.ZipEntry("catalog.sqlite"));byte[] bytes=new byte[8192];int n;while((n=in.read(bytes))!=-1)zip.write(bytes,0,n);zip.closeEntry();
             }
             BulkCatalog.install(ctx,profile,new java.io.ByteArrayInputStream(raw.toByteArray()));store.write(java.util.Collections.emptyList());
+            BulkCatalog.Title filmTitle=BulkCatalog.search(ctx,profile,"Filmes","Aurora",0,1).get(0);
+            artworkId=filmTitle.artworkId;assertNotNull(artworkId);assertEquals(ArtworkCore.entry(BulkCatalog.items(ctx,profile,filmTitle.id,0,0,1).get(0).entry(filmTitle)),artworkId);
+            android.graphics.Bitmap sample=android.graphics.Bitmap.createBitmap(64,96,android.graphics.Bitmap.Config.ARGB_8888);
+            sample.eraseColor(0xff214454);java.io.ByteArrayOutputStream jpeg=new java.io.ByteArrayOutputStream();sample.compress(android.graphics.Bitmap.CompressFormat.JPEG,90,jpeg);sample.recycle();
+            store.writeArtwork(artworkId,new ArtworkCore.Record("Sinopse QA do catálogo importado",jpeg.toByteArray()));
             try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
                 scenario.onActivity(a->{android.view.View root=a.getWindow().getDecorView();button(root,"Busca geral").performClick();findEdit(root).setText("Auróra");});
                 AtomicBoolean results=new AtomicBoolean(false);long end=SystemClock.elapsedRealtime()+8000;
-                while(SystemClock.elapsedRealtime()<end&&!results.get()){scenario.onActivity(a->{android.view.View root=a.getWindow().getDecorView();results.set(button(root,"Busca QA Aurora\nFilmes")!=null&&button(root,"Busca QA Aurora\n1 temp. · 1 ep.\nDoramas")!=null&&!containsText(root,"Outro título"));});if(!results.get())SystemClock.sleep(100);}
+                while(SystemClock.elapsedRealtime()<end&&!results.get()){scenario.onActivity(a->{android.view.View root=a.getWindow().getDecorView();android.view.View art=root.findViewWithTag("bulk-art:1");results.set(art instanceof android.widget.ImageView&&((android.widget.ImageView)art).getDrawable()!=null&&button(root,"Busca QA Aurora\nFilmes")!=null&&button(root,"Busca QA Aurora\n1 temp. · 1 ep.\nDoramas")!=null&&!containsText(root,"Outro título"));});if(!results.get())SystemClock.sleep(100);}
                 assertTrue("Busca global não apresentou resultados de categorias diferentes",results.get());
                 scenario.onActivity(a->{android.view.View root=a.getWindow().getDecorView();android.widget.Button film=button(root,"Busca QA Aurora\nFilmes");focusIfTv(a,film);film.performClick();});
                 AtomicBoolean details=new AtomicBoolean(false);end=SystemClock.elapsedRealtime()+8000;
-                while(SystemClock.elapsedRealtime()<end&&!details.get()){scenario.onActivity(a->{android.view.View root=a.getWindow().getDecorView();details.set(button(root,"Assistir")!=null&&a.qaCatalogOnly());});if(!details.get())SystemClock.sleep(100);}
+                while(SystemClock.elapsedRealtime()<end&&!details.get()){scenario.onActivity(a->{android.view.View root=a.getWindow().getDecorView();details.set(button(root,"Assistir")!=null&&a.qaCatalogOnly()&&containsText(root,"Sinopse QA do catálogo importado"));});if(!details.get())SystemClock.sleep(100);}
                 assertTrue("Detalhes do filme não abriram",details.get());
                 scenario.onActivity(a->a.onBackPressed());
                 AtomicBoolean returned=new AtomicBoolean(false);end=SystemClock.elapsedRealtime()+8000;
                 while(SystemClock.elapsedRealtime()<end&&!returned.get()){scenario.onActivity(a->{android.view.View root=a.getWindow().getDecorView();android.widget.Button film=button(root,"Busca QA Aurora\nFilmes");returned.set(film!=null&&(!tv(a)||film.isFocused())&&"Auróra".contentEquals(findEdit(root).getText())&&a.qaCatalogOnly());});if(!returned.get())SystemClock.sleep(100);}
                 assertTrue("Busca ou foco não retornaram ao resultado",returned.get());
             }
-        }finally{BulkCatalog.remove(ctx,profile);store.write(before);tmp.delete();}
+        }finally{if(artworkId!=null)store.writeArtwork(artworkId,ArtworkCore.empty());BulkCatalog.remove(ctx,profile);store.write(before);tmp.delete();}
+    }
+    @Test public void quickStartProfileDecodesAndReportsFirstFrame(){
+        android.content.Context ctx=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getTargetContext();
+        PlaybackPolicy.Mode old=PlaybackTuning.mode(ctx);
+        try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+            scenario.onActivity(a->{a.qaSetPlaybackMode("AUTO");a.startQa(0);assertEquals(1500,a.qaStartupBuffer());});
+            awaitLocalFrame(scenario);java.util.concurrent.atomic.AtomicLong baseline=new java.util.concurrent.atomic.AtomicLong();
+            scenario.onActivity(a->{baseline.set(a.qaFirstFrameMs());assertTrue(baseline.get()>=0);a.qaSetPlaybackMode("QUICK");a.startQa(0);assertTrue(a.qaStartupBuffer()==750||a.qaStartupBuffer()==1000);assertTrue(a.qaVideoLimit()<=1080);});
+            awaitLocalFrame(scenario);
+            scenario.onActivity(a->{assertTrue(a.qaFirstFrameMs()>=0);System.out.println("QA_STARTUP auto_ms="+baseline.get()+" quick_ms="+a.qaFirstFrameMs()+" buffer_ms="+a.qaStartupBuffer());});
+        }finally{PlaybackTuning.save(ctx,old);}
     }
     @Test public void decodeMp4(){decodeAndAdvance(0);}
     @Test public void decodeHls(){decodeAndAdvance(1);}

@@ -3,7 +3,7 @@ package br.com.ultratv.nativeapp;
 /** Playback preferences are local device settings, never part of exported library data. */
 public final class PlaybackPolicy {
     public enum Mode {
-        AUTO("Automático"), BALANCED("Equilibrado"), ECONOMY("Economia de dados");
+        AUTO("Automático"), BALANCED("Equilibrado"), ECONOMY("Economia de dados"), QUICK("Início rápido");
         public final String label;
         Mode(String label){this.label=label;}
         public static Mode parse(String value){
@@ -21,13 +21,13 @@ public final class PlaybackPolicy {
     public static PlaybackPolicy of(Mode mode,boolean lowMemory,boolean multi,boolean live){
         if(mode==null)mode=Mode.AUTO;
         int w=Integer.MAX_VALUE,h=Integer.MAX_VALUE,b=Integer.MAX_VALUE;
-        if(mode==Mode.BALANCED){w=1920;h=1080;b=6_000_000;}
+        if(mode==Mode.BALANCED||mode==Mode.QUICK){w=1920;h=1080;b=6_000_000;}
         if(mode==Mode.ECONOMY){w=854;h=480;b=1_200_000;}
         if(lowMemory||multi){w=Math.min(w,1280);h=Math.min(h,720);b=Math.min(b,3_000_000);}
         if(multi)return new PlaybackPolicy(w,h,b,8000,20000,1500,2500,16*1024*1024);
         if(live)return new PlaybackPolicy(w,h,b,lowMemory?7000:10000,(lowMemory||mode==Mode.ECONOMY)?18000:30000,750,2000,lowMemory||mode==Mode.ECONOMY?24*1024*1024:-1);
-        if(lowMemory||mode==Mode.ECONOMY)return new PlaybackPolicy(w,h,b,10000,25000,1500,3000,24*1024*1024);
-        return new PlaybackPolicy(w,h,b,15000,45000,1500,3500,-1);
+        if(lowMemory||mode==Mode.ECONOMY)return new PlaybackPolicy(w,h,b,10000,25000,mode==Mode.QUICK?1000:1500,3000,24*1024*1024);
+        return new PlaybackPolicy(w,h,b,15000,45000,mode==Mode.QUICK?750:1500,3500,-1);
     }
     public String target(){
         return height==Integer.MAX_VALUE?"Sem resolução preferencial":("Até "+height+"p • "+(bitrate/1000)+" kbps preferenciais");

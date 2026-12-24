@@ -16,8 +16,9 @@ public final class BulkCatalog {
     private static final long MAX_BYTES=220L*1024*1024;
     public static final List<String> CATEGORIES=Collections.unmodifiableList(Arrays.asList("Filmes","Séries","Infantil","Animes","Doramas"));
     public static final class Title {
-        public final long id; public final String category,group,name;public final int items,seasons;
-        Title(long id,String c,String g,String n,int i,int s){this.id=id;category=c;group=g;name=n;items=i;seasons=s;}
+        public final long id; public final String category,group,name;public final int items,seasons;public final String artworkId;
+        Title(long id,String c,String g,String n,int i,int s){this(id,c,g,n,i,s,null);}
+        Title(long id,String c,String g,String n,int i,int s,String art){this.id=id;category=c;group=g;name=n;items=i;seasons=s;artworkId=art;}
         public String label(){return name+(seasons>0?"\n"+seasons+" temp. · "+items+" ep.":"");}
     }
     public static final class Item {
@@ -138,8 +139,12 @@ public final class BulkCatalog {
         String normalized=LibraryCore.normalize(query);where+="1=1";
         if(!normalized.isEmpty()){for(String word:normalized.split("\\s+")){if(args.size()>12)break;where+=" AND sort_key LIKE ? ESCAPE '\\'";args.add(like(word));}}
         args.add(Integer.toString(limit));args.add(Integer.toString(offset));
-        List<Title> list=new ArrayList<>();try(SQLiteDatabase db=open(c,profile);Cursor cur=db.rawQuery("SELECT id,category,group_name,title,episode_count,season_count FROM titles WHERE "+where+" ORDER BY sort_key,id LIMIT ? OFFSET ?",args.toArray(new String[0]))){
-            while(cur.moveToNext())list.add(new Title(cur.getLong(0),cur.getString(1),cur.getString(2),cur.getString(3),cur.getInt(4),cur.getInt(5)));
+        List<Title> list=new ArrayList<>();try(SQLiteDatabase db=open(c,profile);Cursor cur=db.rawQuery("SELECT t.id,t.category,t.group_name,t.title,t.episode_count,t.season_count,i.id,i.name,i.season,i.episode,i.url FROM (SELECT id,category,group_name,title,episode_count,season_count,sort_key FROM titles WHERE "+where+" ORDER BY sort_key,id LIMIT ? OFFSET ?) t LEFT JOIN items i ON i.id=(SELECT id FROM items WHERE title_id=t.id ORDER BY season,episode,id LIMIT 1) ORDER BY t.sort_key,t.id",args.toArray(new String[0]))){
+            while(cur.moveToNext()){
+                Title t=new Title(cur.getLong(0),cur.getString(1),cur.getString(2),cur.getString(3),cur.getInt(4),cur.getInt(5));String art=null;
+                if(!cur.isNull(6))try{art=ArtworkCore.entry(new Item(cur.getLong(6),cur.getString(7),cur.getInt(8),cur.getInt(9),cur.getString(10)).entry(t));}catch(Exception ignored){}
+                list.add(new Title(t.id,t.category,t.group,t.name,t.items,t.seasons,art));
+            }
         }return list;
     }
     public static final class Group {

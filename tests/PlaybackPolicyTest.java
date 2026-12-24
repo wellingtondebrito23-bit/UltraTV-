@@ -18,6 +18,13 @@ public final class PlaybackPolicyTest {
         check(m.height==720&&m.targetBytes==16*1024*1024);
         check(PlaybackPolicy.of(Mode.ECONOMY,true,true).height==480);
         check(PlaybackPolicy.of(null,false,false).height==Integer.MAX_VALUE);
+        check(Mode.parse("QUICK")==Mode.QUICK);
+        PlaybackPolicy quick=PlaybackPolicy.of(Mode.QUICK,false,false);
+        check(quick.startMs==750&&quick.rebufferMs==a.rebufferMs&&quick.height==1080);
+        check(PlaybackPolicy.of(Mode.QUICK,true,false).startMs==1000);
+        check(PlaybackPolicy.of(Mode.AUTO,false,false).startMs==1500);
+        check(PlaybackPolicy.of(Mode.QUICK,false,true).startMs==1500);
+        check(PlaybackPolicy.of(Mode.QUICK,false,false,true).startMs==750);
         for(Mode mode:Mode.values())for(boolean low:new boolean[]{true,false})for(boolean multi:new boolean[]{true,false}){
             PlaybackPolicy p=PlaybackPolicy.of(mode,low,multi);
             check(p.maxMs>=p.minMs&&p.minMs>=p.startMs&&p.minMs>=p.rebufferMs&&p.startMs>0);
