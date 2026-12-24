@@ -98,7 +98,7 @@ jobs:
           fi
       - uses: actions/upload-artifact@v4
         with:
-          name: UltraCine-1.00-RC2-qa-debug
+          name: UltraCine-1.00-RC3-qa-debug
           path: |
             app/build/outputs/apk/debug/app-debug.apk
             app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
@@ -115,8 +115,15 @@ jobs:
           packages: platform-tools
       - uses: actions/download-artifact@v4
         with:
-          name: UltraCine-1.00-RC2-qa-debug
+          name: UltraCine-1.00-RC3-qa-debug
           path: build/mobile-fixture
+      - name: Arquivo de referência RC2 (migração não destrutiva)
+        uses: actions/download-artifact@v4
+        with:
+          name: UltraCine-1.00-RC2-qa-debug
+          run-id: 51675361037
+          github-token: ${{ github.token }}
+          path: build/previous-fixture
       - name: Habilitar KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -136,7 +143,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: UltraCine-1.00-RC2-Capturas-Android
+          name: UltraCine-1.00-RC3-Capturas-Android
           path: build/mobile-preview/*.png
           if-no-files-found: ignore
           retention-days: 7
@@ -144,7 +151,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: UltraCine-1.00-RC2-Android-QA-report
+          name: UltraCine-1.00-RC3-Android-QA-report
           path: build/mobile-report/
           if-no-files-found: ignore
           retention-days: 7
@@ -159,8 +166,15 @@ jobs:
           packages: platform-tools
       - uses: actions/download-artifact@v4
         with:
-          name: UltraCine-1.00-RC2-qa-debug
+          name: UltraCine-1.00-RC3-qa-debug
           path: build/tv-fixture
+      - name: Arquivo de referência RC2 (migração não destrutiva)
+        uses: actions/download-artifact@v4
+        with:
+          name: UltraCine-1.00-RC2-qa-debug
+          run-id: 51675361037
+          github-token: ${{ github.token }}
+          path: build/previous-fixture
       - name: Habilitar KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -181,7 +195,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: UltraCine-1.00-RC2-Android-TV-report
+          name: UltraCine-1.00-RC3-Android-TV-report
           path: build/tv-report/
           if-no-files-found: ignore
           retention-days: 7

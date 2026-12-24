@@ -219,3 +219,9 @@ Não há APK para Tizen (Samsung), webOS (LG) ou iOS. Não há catálogo ilimita
 ## 1.00 RC2 QA — importação Android TV
 - Se o seletor OPEN_DOCUMENT não estiver disponível, tenta GET_CONTENT. Também aceita compartilhamento explícito de arquivo `.ucatalog` pelo gerenciador de arquivos (MIME próprio ou ZIP/binário com nome `.ucatalog`). A confirmação do perfil administrador é obrigatória; apenas URIs content:// são aceitas; nenhuma mídia é acessada. O catálogo anterior permanece se a validação falhar. O painel principal não muda.
 - Mantido o ID QA100 para continuidade de testes; builds assinados com chaves de depuração diferentes podem exigir instalação limpa. Não é uma assinatura oficial.
+
+## 1.00 RC3 QA — instalação sem substituir RC1/RC2
+- A RC3 usa o identificador separado `br.com.ultratv.nativeapp.qa101` e nome visual UltraCine QA 1.00 RC3. RC1 e RC2 usam QA100. A separação permite instalar a nova edição ao lado da antiga, mesmo com certificados de depuração diferentes. Não copie dados internos entre apps.
+- Para transferir fontes, favoritos e posição: na versão anterior exporte backup cifrado, mantenha o arquivo e sua senha fora do APK, importe-o nas configurações da RC3 e reimporte o arquivo de catálogo .ucatalog autorizado. O arquivo de catálogo é separado do backup. Datas/duração e determinadas preferências permanecem locais.
+- O pipeline instala a RC2 aprovada e a RC3 no mesmo emulador, prova que ambos os pacotes existem e que um marcador privado **sintético** da RC2 foi preservado. Não toca em aparelhos reais.
+- O APK QA não é a distribuição definitiva. A assinatura definitiva requer chave estável administrada privadamente, sem incluir credenciais no repositório.
