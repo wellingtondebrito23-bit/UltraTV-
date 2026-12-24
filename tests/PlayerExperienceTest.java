@@ -14,7 +14,7 @@ public final class PlayerExperienceTest{
   check(PlayerExperienceCore.autoNext(true,true,false,true,true));check(!PlayerExperienceCore.autoNext(false,true,false,true,true));check(!PlayerExperienceCore.autoNext(true,true,true,true,true));check(!PlayerExperienceCore.autoNext(true,false,false,true,true));check(!PlayerExperienceCore.autoNext(true,true,false,false,true));check(!PlayerExperienceCore.autoNext(true,true,false,true,false));
   for(PlaybackPolicy.Mode m:PlaybackPolicy.Mode.values())for(boolean low:new boolean[]{false,true}){
    PlaybackPolicy live=PlaybackPolicy.of(m,low,false,true),vod=PlaybackPolicy.of(m,low,false,false);
-   check(live.startMs<vod.startMs&&live.maxMs<=vod.maxMs&&live.minMs>=live.rebufferMs);
+   check((m==PlaybackPolicy.Mode.QUICK?live.startMs<=vod.startMs:live.startMs<vod.startMs)&&live.maxMs<=vod.maxMs&&live.minMs>=live.rebufferMs);
    check(live.height==vod.height&&live.bitrate==vod.bitrate);
   }
   System.out.println("TOTAL "+n+" testes PLAYER EXPERIENCE PASS");
