@@ -4,8 +4,8 @@ import subprocess
 import time
 import xml.etree.ElementTree as ET
 
-PACKAGE = "br.com.ultratv.nativeapp.qa090r2"
-PRIMARY = ("TV ao vivo", "Filmes", "Séries", "Esportes", "Desenhos", "Animes")
+PACKAGE = "br.com.ultratv.nativeapp.qa091"
+PRIMARY = ("Filmes", "Séries", "Esportes", "Desenhos", "Animes")
 
 def adb(*args):
     return subprocess.check_output(["adb", *args], text=True, timeout=30)
@@ -43,8 +43,8 @@ if __name__=="__main__":
     started=adb("shell","am","start","-W","-a","android.intent.action.MAIN","-c","android.intent.category.LEANBACK_LAUNCHER","-p",PACKAGE)
     assert "Status: ok" in started,started
     print("PASS: launcher LEANBACK resolve e inicia o APK instalado",flush=True)
-    expect("TV ao vivo","TV ao vivo")
-    for target in ("Filmes","Séries","Esportes","Desenhos","Animes"):
+    expect("Filmes","Filmes")
+    for target in ("Séries","Esportes","Desenhos","Animes"):
         adb("shell","input","keyevent","KEYCODE_DPAD_RIGHT")
         expect(target)
     adb("shell","input","keyevent","KEYCODE_DPAD_CENTER")
@@ -54,16 +54,15 @@ if __name__=="__main__":
     adb("shell","input","keyevent","KEYCODE_DPAD_CENTER")
     expect("Desenhos","Desenhos")
     adb("shell","input","keyevent","KEYCODE_BACK")
-    expect("TV ao vivo","TV ao vivo")
+    expect("Filmes","Filmes")
+    assert not any(e.get("text") in ("TV ao vivo","Agenda","Carregar lista oficial • Brasil") for e in nodes()),"Live tools unexpectedly visible"
+    print("PASS: catálogo inicia em Filmes, sem aba de canais ou Agenda",flush=True)
     adb("shell","input","keyevent","KEYCODE_DPAD_DOWN")
     deadline=time.monotonic()+20
     while time.monotonic()<deadline:
-        if any(e.get("text")=="Carregar lista oficial • Brasil" and e.get("focused")=="true" for e in nodes()):break
-        time.sleep(.4)
-    else:raise AssertionError("CTA inicial não recebeu foco do controle")
-    print("PASS: foco no botão de lista Brasil por DPAD para baixo",flush=True)
-    adb("shell","input","keyevent","KEYCODE_DPAD_CENTER")
-    assert any(e.get("text")=="Lista oficial • Brasil" for e in nodes()),"Diálogo da lista oficial não abriu"
-    adb("shell","input","keyevent","KEYCODE_BACK")
-    print("PASS: diálogo da lista Brasil abre e fecha pelo controle",flush=True)
+        tree=nodes()
+        if any(e.get("text") in ("Elephants Dream","Tears of Steel","Spring") and e.get("focused")=="true" for e in tree):break
+        adb("shell","input","keyevent","KEYCODE_DPAD_DOWN");time.sleep(.4)
+    else:raise AssertionError("Catálogo de filmes não recebeu foco do controle")
+    print("PASS: pôster de filme acessível pelo DPAD",flush=True)
     print("PASS: controle direcional e abas reais na imagem Android TV")

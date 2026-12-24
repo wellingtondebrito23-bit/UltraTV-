@@ -33,12 +33,12 @@ public class PlaybackTest {
         try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
             scenario.onActivity(a->{
                 android.view.View root=a.getWindow().getDecorView();
-                android.widget.Button home=button(root,"TV ao vivo"),films=button(root,"Filmes"),series=button(root,"Séries"),list=button(root,"Minha lista"),settings=button(root,"Configurações");
-                assertNotNull(home);assertNotNull(films);assertNotNull(series);assertNotNull(list);assertNotNull(settings);assertNull(button(root,"Fontes"));assertNull(button(root,"Programação"));assertNull(button(root,"A revisar"));
-                assertTrue(home.isSelected());films.performClick();assertTrue(films.isSelected());assertFalse(home.isSelected());
-                series.performClick();assertTrue(series.isSelected());list.performClick();assertTrue(list.isSelected());
-                home.performClick();assertTrue(home.isSelected());assertNotNull(button(root,"Carregar lista oficial • Brasil"));assertNull(button(root,"Início"));
-                android.widget.LinearLayout nav=(android.widget.LinearLayout)home.getParent();String[] ordered={"TV ao vivo","Filmes","Séries","Esportes","Desenhos","Animes"};for(int i=0;i<ordered.length;i++)assertEquals(ordered[i],((android.widget.Button)nav.getChildAt(i)).getText().toString());
+                android.widget.Button home=button(root,"Filmes"),series=button(root,"Séries"),list=button(root,"Minha lista"),settings=button(root,"Configurações");
+                assertNotNull(home);assertNotNull(series);assertNotNull(list);assertNotNull(settings);assertTrue(home.isSelected());
+                assertNull(button(root,"TV ao vivo"));assertNull(button(root,"Agenda"));assertNull(button(root,"Carregar lista oficial • Brasil"));
+                series.performClick();assertTrue(series.isSelected());assertFalse(home.isSelected());list.performClick();assertTrue(list.isSelected());
+                a.onBackPressed();assertTrue(home.isSelected());
+                android.widget.LinearLayout nav=(android.widget.LinearLayout)home.getParent();String[] ordered={"Filmes","Séries","Esportes","Desenhos","Animes","Rádios","Minha lista","Continuar"};for(int i=0;i<ordered.length;i++)assertEquals(ordered[i],((android.widget.Button)nav.getChildAt(i)).getText().toString());
             });
         }
     }
@@ -46,11 +46,11 @@ public class PlaybackTest {
         try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
             scenario.onActivity(a->{
                 android.view.View root=a.getWindow().getDecorView();
-                android.widget.Button home=button(root,"TV ao vivo"),live=button(root,"TV ao vivo");
+                android.widget.Button home=button(root,"Filmes"),live=button(root,"Filmes");
                 assertNotNull(home);assertNotNull(live);
                 assertEquals(android.widget.LinearLayout.HORIZONTAL,((android.widget.LinearLayout)home.getParent()).getOrientation());
                 live.performClick();assertTrue(live.isSelected());
-                assertTrue(button(root,"Carregar lista oficial • Brasil").isShown());
+                assertNull(button(root,"Carregar lista oficial • Brasil"));
                 a.startQa(0);
                 assertTrue(button(root,"Ajustes do player").isShown());assertTrue(button(root,"Diagnóstico").isShown());
                 assertNull(button(root,"Ultra Audio"));assertNull(button(root,"Ultra Network"));
@@ -73,7 +73,7 @@ public class PlaybackTest {
             byte[] backup=BackupCodec.seal(loaded,"Frase de QA somente".toCharArray());
             assertEquals(0,BackupCodec.open(backup,"Frase de QA somente".toCharArray()).get(0).lastPlayed);
             try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
-                scenario.onActivity(activity->{android.view.View root=activity.getWindow().getDecorView();assertNull(button(root,"Canais recentes"));button(root,"TV ao vivo").performClick();assertNotNull(button(root,"Recentes"));button(root,"Recentes").performClick();assertTrue(containsText(root,"QA Recentes"));});
+                scenario.onActivity(activity->{android.view.View root=activity.getWindow().getDecorView();assertNull(button(root,"Canais recentes"));button(root,"Minha lista").performClick();assertFalse(containsText(root,"QA Recentes"));button(root,"Continuar").performClick();assertFalse(containsText(root,"QA Recentes"));});
             }
         }finally{store.write(before);}
     }
@@ -81,7 +81,7 @@ public class PlaybackTest {
         try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
             scenario.onActivity(a->{
                 android.view.View root=a.getWindow().getDecorView();
-                android.widget.Button home=button(root,"TV ao vivo");
+                android.widget.Button home=button(root,"Filmes");
                 assertNotNull(home);home.performClick();
                 a.startQa(0);
                 android.widget.Button full=button(root,"Tela cheia");
@@ -130,30 +130,9 @@ public class PlaybackTest {
                 assertFalse(new String(bytes,0,n,java.nio.charset.StandardCharsets.UTF_8).contains("Programa Sintético"));
             }
             try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
-                scenario.onActivity(a->{android.view.View root=a.getWindow().getDecorView();assertNotNull(button(root,"TV ao vivo"));button(root,"TV ao vivo").performClick();
-                    assertNull(button(root,"Guia EPG"));assertNull(button(root,"Todos os grupos"));assertNull(button(root,"Favoritos primeiro"));
-                });
-                AtomicBoolean visible=new AtomicBoolean(false);long deadline=SystemClock.elapsedRealtime()+8000;
-                while(!visible.get()&&SystemClock.elapsedRealtime()<deadline){scenario.onActivity(a->{
-                    android.view.View root=a.getWindow().getDecorView();visible.set(containsText(root,"Agora: Programa Sintético Agora")&&containsText(root,"Programa Sintético Depois"));
-                });SystemClock.sleep(150);}
-                assertTrue("Guia não apareceu na tela de TV ao vivo",visible.get());
-                // QA evidence only: the test library and guide contain entirely synthetic entries.
-                try{
-                    android.graphics.Bitmap screenshot=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getUiAutomation().takeScreenshot();
-                    if(screenshot!=null){
-                        try{
-                            java.io.File directory=ctx.getExternalFilesDir(null);
-                            if(directory!=null)try(java.io.FileOutputStream out=new java.io.FileOutputStream(new java.io.File(directory,"epg-qa.png"))){screenshot.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out);}
-                        }finally{screenshot.recycle();}
-                    }
-                }catch(Exception ex){System.out.println("Captura QA indisponível.");}
-
-                scenario.onActivity(a->{android.view.View root=a.getWindow().getDecorView();assertNull(button(root,"Favoritos primeiro"));
-                    button(root,"Agenda").performClick();
-                    assertTrue(containsText(root,"Programa Sintético Agora"));assertNotNull(button(root,"Abrir canal"));
-                });
+                scenario.onActivity(activity->{android.view.View root=activity.getWindow().getDecorView();assertNull(button(root,"TV ao vivo"));assertNull(button(root,"Agenda"));assertFalse(containsText(root,"Programa Sintético Agora"));assertFalse(containsText(root,"Canal QA"));});
             }
+            assertEquals("Programa Sintético Agora",store.readGuide().now(entry,now).title);
         }finally{store.write(before);store.writeGuide(previous);}
     }
     @Test public void mobilePipPlaysAndTvDoesNotExposeIt(){
@@ -180,7 +159,7 @@ public class PlaybackTest {
             AtomicBoolean playing=new AtomicBoolean(false),hidden=new AtomicBoolean(false);
             deadline=SystemClock.elapsedRealtime()+8000;
             while(SystemClock.elapsedRealtime()<deadline&&!(playing.get()&&hidden.get())){
-                scenario.onActivity(a->{playing.set(a.isInPictureInPictureMode()&&a.qaPosition()!=position.get()&&a.qaPosition()>=0);hidden.set(a.isInPictureInPictureMode()&&!button(a.getWindow().getDecorView(),"TV ao vivo").isShown());});SystemClock.sleep(100);
+                scenario.onActivity(a->{playing.set(a.isInPictureInPictureMode()&&a.qaPosition()!=position.get()&&a.qaPosition()>=0);hidden.set(a.isInPictureInPictureMode()&&!button(a.getWindow().getDecorView(),"Filmes").isShown());});SystemClock.sleep(100);
             }
             assertTrue("Reprodução parou em PiP",playing.get());assertTrue("Navegação permaneceu visível em PiP",hidden.get());
             System.out.println("PIP_ENTRY_AND_PLAYBACK_PASS");
@@ -193,8 +172,8 @@ public class PlaybackTest {
         char[] pin="629405".toCharArray();ProfileCore.State state=ProfileCore.setPin(ProfileCore.initial(),pin,false);
         state=ProfileCore.add(state,"Perfil QA restrito",true,true);String child=state.profiles.get(1).id;
         ProfileCore.State selected=ProfileCore.activate(state,child,false);SecureLibrary childStore=new SecureLibrary(ctx,child);
-        LibraryCore.Entry approved=new LibraryCore.Entry("Canal aprovado QA","https://example.test/approved","","TV ao vivo","auto","qa");
-        LibraryCore.Entry privateSource=new LibraryCore.Entry("Canal privado QA","https://example.test/private","","TV ao vivo","auto","qa");privateSource.favorite=true;
+        LibraryCore.Entry approved=new LibraryCore.Entry("Filme aprovado QA","https://example.test/approved","","Filmes","auto","qa");
+        LibraryCore.Entry privateSource=new LibraryCore.Entry("Filme privado QA","https://example.test/private","","Filmes","auto","qa");privateSource.favorite=true;
         try {
             owner.write(java.util.Arrays.asList(approved,privateSource));childStore.write(java.util.Collections.singletonList(approved));owner.writeProfiles(selected);
             assertTrue(owner.readProfiles().restricted());assertFalse(ProfileCore.mayManageSources(owner.readProfiles()));
@@ -203,7 +182,7 @@ public class PlaybackTest {
             try{ProfileCore.activate(owner.readProfiles(),ProfileCore.OWNER,false);fail("Troca sem PIN aceita");}catch(SecurityException expected){}
             try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
                 scenario.onActivity(a->{android.view.View root=a.getWindow().getDecorView();assertTrue(containsText(root,"Perfil QA restrito"));
-                    button(root,"TV ao vivo").performClick();assertTrue(containsText(root,"Canal aprovado QA"));assertFalse(containsText(root,"Canal privado QA"));
+                    button(root,"Filmes").performClick();assertTrue(containsText(root,"Filme aprovado QA"));assertFalse(containsText(root,"Filme privado QA"));
                     assertNull(button(root,"Guia EPG"));
                 });
             }
@@ -221,7 +200,7 @@ public class PlaybackTest {
                 assertFalse(button(root,"Tela cheia").isShown());assertFalse(button(root,"Próximo episódio").isShown());
                 android.widget.Button pause=button(root,"Pausar");assertNotNull(pause);assertTrue(pause.isShown());pause.performClick();assertNotNull(button(root,"Reproduzir"));
                 button(root,"Reproduzir").performClick();assertNotNull(button(root,"Pausar"));
-                button(root,"Parar").performClick();assertTrue(button(root,"TV ao vivo").isShown());
+                button(root,"Parar").performClick();assertTrue(button(root,"Filmes").isShown());
             });
         }
     }
@@ -379,11 +358,7 @@ public class PlaybackTest {
         LibraryCore.Entry b=new LibraryCore.Entry("Canal QA Agrupado","https://example.test/b","QA","TV ao vivo","hls","qa-group","qa-id");b.favorite=true;
         try{store.write(java.util.Arrays.asList(a,b));
             try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
-                scenario.onActivity(activity->{android.view.View root=activity.getWindow().getDecorView();assertEquals(1,countButtons(root,"▶ Canal QA Agrupado"));assertTrue(containsText(root,"2 fontes disponíveis"));assertTrue(containsText(root,"1 canal"));button(root,"▶ Canal QA Agrupado").performClick();});
-                android.app.UiAutomation automation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getUiAutomation();
-                boolean shown=false;long limit=SystemClock.elapsedRealtime()+5000;
-                while(!shown&&SystemClock.elapsedRealtime()<limit){android.view.accessibility.AccessibilityNodeInfo node=automation.getRootInActiveWindow();if(node!=null){shown=!node.findAccessibilityNodeInfosByText("Fonte 1").isEmpty()&&!node.findAccessibilityNodeInfosByText("Fonte 2").isEmpty();node.recycle();}if(!shown)SystemClock.sleep(100);}
-                assertTrue("Duas fontes devem continuar selecionáveis",shown);automation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK);
+                scenario.onActivity(activity->{android.view.View root=activity.getWindow().getDecorView();assertFalse(containsText(root,"Canal QA Agrupado"));button(root,"Minha lista").performClick();assertFalse(containsText(root,"Canal QA Agrupado"));button(root,"Busca geral").performClick();assertFalse(containsText(root,"Canal QA Agrupado"));});
             }
             assertEquals(2,store.read().size());assertTrue(store.read().get(1).favorite);
         }finally{store.write(before);}
@@ -445,14 +420,14 @@ public class PlaybackTest {
             scenario.onActivity(a->{a.startQaLandscape();a.qaRepeat();});
             long end=SystemClock.elapsedRealtime()+25000;
             while(SystemClock.elapsedRealtime()<end&&!ready.get()){
-                scenario.onActivity(a->ready.set(a.qaHasFrame()&&a.qaVideoFits()&&(tv.get()||a.qaLandscapeMode()&&!button(a.getWindow().getDecorView(),"TV ao vivo").isShown()&&a.getResources().getConfiguration().orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE)));
+                scenario.onActivity(a->ready.set(a.qaHasFrame()&&a.qaVideoFits()&&(tv.get()||a.qaLandscapeMode()&&!button(a.getWindow().getDecorView(),"Filmes").isShown()&&a.getResources().getConfiguration().orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE)));
                 SystemClock.sleep(200);
             }
             assertTrue("landscape decoder, video bounds and navigation",ready.get());
             scenario.onActivity(a->a.onBackPressed());
             end=SystemClock.elapsedRealtime()+10000;
             while(SystemClock.elapsedRealtime()<end&&!restored.get()){
-                scenario.onActivity(a->restored.set(button(a.getWindow().getDecorView(),"TV ao vivo").isShown()&&!a.qaLandscapeMode()&&(tv.get()||a.getResources().getConfiguration().orientation==android.content.res.Configuration.ORIENTATION_PORTRAIT)));
+                scenario.onActivity(a->restored.set(button(a.getWindow().getDecorView(),"Filmes").isShown()&&!a.qaLandscapeMode()&&(tv.get()||a.getResources().getConfiguration().orientation==android.content.res.Configuration.ORIENTATION_PORTRAIT)));
                 SystemClock.sleep(150);
             }
             assertTrue("navigation and orientation restored",restored.get());
@@ -466,26 +441,23 @@ public class PlaybackTest {
     }
     private void focusIfTv(MainActivity a,android.widget.Button b){assertNotNull(b);if(tv(a))assertTrue(b.requestFocus());}
     private void focusedIfTv(MainActivity a,android.widget.Button b){assertNotNull(b);if(tv(a))assertTrue("Foco deveria estar em "+b.getText(),b.isFocused());}
-    @Test public void emptyLiveCatalogSingleActionAndSearchOnlyWhenUseful() throws Exception{
+    @Test public void onDemandHomeHidesLiveEverywhereAndPreservesRecords() throws Exception{
         android.content.Context ctx=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getTargetContext();
         SecureLibrary store=new SecureLibrary(ctx);java.util.List<LibraryCore.Entry> before=store.read();
+        LibraryCore.Entry hidden=new LibraryCore.Entry("Canal de QA","https://example.test/live","QA","TV ao vivo","hls","fixture");hidden.favorite=true;hidden.position=2000;
+        LibraryCore.Entry sports=new LibraryCore.Entry("Canal de Esportes QA","https://example.test/sport","QA","Esportes","hls","fixture","sport-id");sports.favorite=true;
         try{
-            store.write(java.util.Collections.emptyList());
+            store.write(java.util.Arrays.asList(hidden,sports));
             try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
                 scenario.onActivity(a->{
-                    android.view.View root=a.getWindow().getDecorView();
-                    assertEquals(1,countButtons(root,"Carregar lista oficial • Brasil"));
-                    assertTrue(button(root,"Carregar lista oficial • Brasil").isShown());assertTrue(a.qaCatalogOnly());
-                    assertFalse(shownText(root,"Escolha um canal"));assertFalse(shownText(root,"0 canais"));assertFalse(shownText(root,"Nenhum canal nesta seleção."));
-                    assertTrue(shownText(root,"Adicione canais para começar a assistir."));
-                    android.widget.EditText edit=findEdit(root);assertNotNull(edit);assertFalse(edit.isShown());
-                    button(root,"Filmes").performClick();assertTrue(edit.isShown());
+                    android.view.View root=a.getWindow().getDecorView();assertTrue(button(root,"Filmes").isSelected());assertTrue(a.qaCatalogOnly());assertTrue(findEdit(root).isShown());assertNull(button(root,"TV ao vivo"));assertNull(button(root,"Agenda"));assertNull(button(root,"Carregar lista oficial • Brasil"));
+                    button(root,"Esportes").performClick();assertFalse(containsText(root,"Canal de Esportes QA"));
+                    button(root,"Minha lista").performClick();assertFalse(containsText(root,"Canal de QA"));assertFalse(containsText(root,"Canal de Esportes QA"));
+                    button(root,"Continuar").performClick();assertFalse(containsText(root,"Canal de QA"));
+                    button(root,"Busca geral").performClick();assertFalse(containsText(root,"Canal de QA"));assertFalse(containsText(root,"Canal de Esportes QA"));
                 });
             }
-            store.write(java.util.Collections.singletonList(new LibraryCore.Entry("Canal de QA","https://example.test/live","QA","TV ao vivo","hls","fixture")));
-            try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
-                scenario.onActivity(a->{android.view.View root=a.getWindow().getDecorView();assertTrue(findEdit(root).isShown());assertFalse(shownText(root,"Escolha um canal"));assertTrue(a.qaCatalogOnly());assertNull(button(root,"Carregar lista oficial • Brasil"));});
-            }
+            assertEquals(2,store.read().size());assertTrue(store.read().get(0).favorite);
         }finally{store.write(before);}
     }
     private android.widget.EditText findEdit(android.view.View v){
@@ -628,27 +600,22 @@ public class PlaybackTest {
             store.write(java.util.Arrays.asList(new LibraryCore.Entry("Canal QA Local",clip.url("canal"),"QA","TV ao vivo","file","local-fixture"),
                 new LibraryCore.Entry("Filme QA Local",clip.url("filme"),"QA","Filmes","file","local-fixture")));
             try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
-                scenario.onActivity(a->{assertTrue(a.qaCatalogOnly());assertFalse(a.qaPlaybackAreaVisible());});
+                scenario.onActivity(a->{assertTrue(a.qaCatalogOnly());assertFalse(a.qaPlaybackAreaVisible());assertFalse(containsText(a.getWindow().getDecorView(),"Canal QA Local"));});
                 AtomicBoolean width=new AtomicBoolean(false);long layoutEnd=SystemClock.elapsedRealtime()+5000;
                 while(SystemClock.elapsedRealtime()<layoutEnd&&!width.get()){scenario.onActivity(a->width.set(a.qaFullCatalogWidth()));SystemClock.sleep(100);}
                 assertTrue("Catálogo inicial não ocupa toda a largura",width.get());assertEquals(0,clip.requests.get());captureSelectionQa(ctx,"catalogo-sem-player-qa");
-                scenario.onActivity(a->{android.view.View root=a.getWindow().getDecorView();button(root,"▶ Canal QA Local • HTTP").performClick();assertTrue(a.qaCatalogOnly());});
-                assertEquals("Nenhuma mídia deve abrir antes da confirmação",0,clip.requests.get());clickActiveDialog("Cancelar");
-                scenario.onActivity(a->{assertTrue(a.qaCatalogOnly());button(a.getWindow().getDecorView(),"▶ Canal QA Local • HTTP").performClick();});
-                clickActiveDialog("Reproduzir HTTP");awaitLocalFrame(scenario);
-                assertTrue(clip.requests.get()>0);scenario.onActivity(a->assertEquals(750,a.qaStartupBuffer()));captureSelectionQa(ctx,"player-apos-clique-qa");
-                scenario.onActivity(a->{assertTrue(a.qaPlaybackAreaVisible());assertTrue(a.qaPlayerPresent());button(a.getWindow().getDecorView(),"Parar").performClick();assertTrue(a.qaCatalogOnly());});
-                SystemClock.sleep(200);captureSelectionQa(ctx,"catalogo-apos-parar-qa");
-                scenario.onActivity(a->button(a.getWindow().getDecorView(),"▶ Canal QA Local • HTTP").performClick());
-                clickActiveDialog("Reproduzir HTTP");awaitLocalFrame(scenario);
-                scenario.onActivity(a->{button(a.getWindow().getDecorView(),"Filmes").performClick();assertTrue(a.qaCatalogOnly());});
-                int beforeFilm=clip.requests.get();
-                scenario.onActivity(a->{android.view.View root=a.getWindow().getDecorView();button(root,"Filme QA Local").performClick();assertTrue(a.qaCatalogOnly());});
-                assertEquals("Abrir capa não deve iniciar o vídeo",beforeFilm,clip.requests.get());
+                scenario.onActivity(a->{button(a.getWindow().getDecorView(),"Filme QA Local").performClick();assertTrue(a.qaCatalogOnly());});
+                assertEquals("Abrir capa não deve iniciar o vídeo",0,clip.requests.get());
                 scenario.onActivity(a->button(a.getWindow().getDecorView(),"Assistir").performClick());
+                clickActiveDialog("Cancelar");assertEquals("Cancelar não inicia a mídia",0,clip.requests.get());
+                scenario.onActivity(a->{assertTrue(a.qaCatalogOnly());button(a.getWindow().getDecorView(),"Assistir").performClick();});
                 clickActiveDialog("Reproduzir HTTP");awaitLocalFrame(scenario);
-                scenario.onActivity(a->{assertTrue(a.qaCinemaMode());assertTrue(a.qaPlaybackAreaVisible());assertFalse(button(a.getWindow().getDecorView(),"TV ao vivo").isShown());a.onBackPressed();assertTrue(a.qaCatalogOnly());android.widget.Button watch=button(a.getWindow().getDecorView(),"Assistir"),resume=button(a.getWindow().getDecorView(),"Continuar assistindo");assertTrue(watch!=null&&watch.isShown()||resume!=null&&resume.isShown());});
-                System.out.println("PASS LOAD_ON_SELECTION: full catalog, canceled selection, local stream, stop, tab switch, film details, landscape, back");
+                scenario.onActivity(a->{assertEquals(1500,a.qaStartupBuffer());assertTrue(a.qaCinemaMode());assertTrue(a.qaPlaybackAreaVisible());assertFalse(button(a.getWindow().getDecorView(),"Filmes").isShown());});
+                captureSelectionQa(ctx,"player-apos-clique-qa");
+                scenario.onActivity(a->{a.onBackPressed();assertTrue(a.qaCatalogOnly());android.widget.Button watch=button(a.getWindow().getDecorView(),"Assistir"),resume=button(a.getWindow().getDecorView(),"Continuar assistindo");assertTrue(watch!=null&&watch.isShown()||resume!=null&&resume.isShown());});
+                SystemClock.sleep(200);captureSelectionQa(ctx,"catalogo-apos-parar-qa");
+                scenario.onActivity(a->{button(a.getWindow().getDecorView(),"Séries").performClick();assertTrue(a.qaCatalogOnly());});
+                assertTrue(clip.requests.get()>0);
             }
         }finally{store.write(before);}
     }

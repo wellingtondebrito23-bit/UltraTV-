@@ -1,5 +1,12 @@
-# UltraTV Android / Android TV 0.90-alpha R2
+# UltraTV Android / Android TV 0.91-alpha
 Aplicativo nativo independente para Android 6+ (alvo 35), Google TV e Android TV, com player AndroidX Media3. A interface usa foco direcional, navegação por toque, tela cheia e launcher de TV. Não depende de uma WebView nem de uma conta de streaming própria. Nenhuma lista comercial ou conteúdo protegido de terceiros está incluído. O servidor web 0.64 permanece separado e não é modificado.
+
+## Revisão 0.91 — somente catálogo
+- Filmes como página inicial, Séries, Esportes sob demanda, Desenhos, Animes, Rádios, Minha lista e Continuar.
+- TV ao vivo e agenda de canais não aparecem. Dados de canais anteriores ficam preservados no cofre, mas invisíveis no catálogo, busca, favoritos e histórico. A importação exclui fontes reconhecidas como TV ao vivo; consultas automáticas da lista Brasil desativadas.
+- Suporte a Android TV / Google TV e Player 2.0 mantidos. Nenhuma fonte comercial incluída.
+- Dois CSV idênticos enviados pelo usuário contêm 250 códigos sem URLs nem títulos: nenhum cadastro efetuado, nenhum código consultado ou publicado.
+- APK QA separado (.qa091).
 
 ## Revisão 0.90 R2 — Player 2.0
 - Atalhos Parar e Tela cheia priorizados na barra de controles em telas compactas, preservando as demais opções e o painel principal.

@@ -21,6 +21,6 @@ public final class OpenCatalog {
     public static List<LibraryCore.Entry> entries(){List<LibraryCore.Entry> out=new ArrayList<>();for(Work w:WORKS)out.add(w.entry());return out;}
     public static Work work(LibraryCore.Entry e){if(e!=null)for(Work w:WORKS)if(w.url.equals(e.url))return w;return null;}
     public static int illustration(LibraryCore.Entry e){Work w=work(e);if(w==null)return -1;switch(w.name){case "Spring":return 0;case "Elephants Dream":return 1;case "Tears of Steel":return 2;default:return w.name.startsWith("Caminandes ")?3:-1;}}
-    public static boolean landscape(LibraryCore.Entry e){return e!=null&&!LibraryCore.live(e)&&Arrays.asList("Filmes","Séries","Animes","Infantil").contains(e.category);}
+    public static boolean landscape(LibraryCore.Entry e){return e!=null&&!LibraryCore.live(e)&&Arrays.asList("Filmes","Séries","Animes","Infantil","Esportes").contains(e.category);}
     public static void addMissing(List<LibraryCore.Entry> target){for(LibraryCore.Entry e:LibraryCore.plan(target,entries()).fresh)if(target.size()<LibraryCore.MAX_ITEMS)target.add(e);}
 }
