@@ -669,7 +669,7 @@ public class MainActivity extends Activity {
         AlertDialog dlg=new AlertDialog.Builder(this).setTitle("Configurações").setView(scroll).setNegativeButton("Fechar",null).create();
         settingsGroup(body,dlg,"Biblioteca",new String[]{"Lista Brasil • carregar ou atualizar","Adicionar fonte","Importar arquivo M3U","Importar lista HTTPS","Importar lista extensa","Fontes a revisar"},new Runnable[]{this::officialDialog,this::addDialog,this::openFile,this::remoteDialog,this::largeDialog,()->select("A revisar")});
         settingsGroup(body,dlg,"Perfis e segurança",new String[]{"Perfis e controle familiar","Exportar backup cifrado","Restaurar backup cifrado","Sincronizar aparelhos"},new Runnable[]{this::profileMenu,()->backupDialog(true),()->backupDialog(false),this::syncDialog});
-        settingsGroup(body,dlg,"Reprodução",new String[]{"Modo de reprodução","Limpar histórico de canais","Testes do aparelho"},new Runnable[]{this::playbackModeDialog,this::clearHistory,this::qaDialog});
+        settingsGroup(body,dlg,"Reprodução",new String[]{"Modo de reprodução","Idiomas e legendas","Limpar histórico de canais","Testes do aparelho"},new Runnable[]{this::playbackModeDialog,this::languageSettings,this::clearHistory,this::qaDialog});
         dlg.show();
     }
     private void settingsGroup(LinearLayout body,AlertDialog dlg,String title,String[] labels,Runnable[] actions){
@@ -681,9 +681,32 @@ public class MainActivity extends Activity {
         final int g=generation;
         List<String> labels=new ArrayList<>();List<Runnable> actions=new ArrayList<>();
         if(!radio()){labels.add("Qualidade");actions.add(()->trackDialog(C.TRACK_TYPE_VIDEO,"Qualidade"));labels.add("Legendas");actions.add(()->trackDialog(C.TRACK_TYPE_TEXT,"Legendas"));labels.add("Formato da imagem");actions.add(this::visionDialog);}
-        labels.add("Áudio");actions.add(()->trackDialog(C.TRACK_TYPE_AUDIO,"Áudio"));
+        labels.add("Áudio");actions.add(()->trackDialog(C.TRACK_TYPE_AUDIO,"Áudio"));labels.add("Idiomas padrão");actions.add(this::languageSettings);
         if(vodEntry(current)||qaMode&&!radio()){labels.add("Velocidade");actions.add(this::speedDialog);}
         new AlertDialog.Builder(this).setTitle("Ajustes do player").setItems(labels.toArray(new String[0]),(d,n)->{if(player!=null&&g==generation)actions.get(n).run();}).setNegativeButton("Fechar",null).show();
+    }
+    private void languageSettings(){
+        if(!profilesReadable||switchingProfile)return;
+        String profile=profileState.active;
+        String audio=LanguagePreferenceCore.labels(false)[LanguagePreferenceCore.index(PlaybackLanguages.get(this,profile,false),false)];
+        String subtitles=LanguagePreferenceCore.labels(true)[LanguagePreferenceCore.index(PlaybackLanguages.get(this,profile,true),true)];
+        new AlertDialog.Builder(this).setTitle("Idiomas e legendas")
+            .setItems(new String[]{"Áudio: "+audio,"Legendas: "+subtitles},(d,n)->languageChoice(n==1,profile))
+            .setNegativeButton("Fechar",null).show();
+    }
+    private void languageChoice(boolean subtitles,String profile){
+        if(!profile.equals(profileState.active))return;
+        String[] labels=LanguagePreferenceCore.labels(subtitles),codes=LanguagePreferenceCore.codes(subtitles);
+        int chosen=LanguagePreferenceCore.index(PlaybackLanguages.get(this,profile,subtitles),subtitles);
+        new AlertDialog.Builder(this).setTitle(subtitles?"Idioma padrão das legendas":"Idioma padrão do áudio")
+            .setSingleChoiceItems(labels,chosen,(d,n)->{
+                if(profile.equals(profileState.active)){
+                    PlaybackLanguages.save(this,profile,subtitles,codes[n]);
+                    if(player!=null)PlaybackLanguages.apply(this,profile,player);
+                    message("Preferência salva neste perfil. Depende das faixas disponíveis.");
+                }
+                d.dismiss();
+            }).setNegativeButton("Cancelar",null).show();
     }
     private void speedDialog(){
         if(player==null)return;final int g=generation;float[] speeds={.75f,1f,1.25f,1.5f,2f};String[] labels={"0,75×","Normal (1×)","1,25×","1,5×","2×"};
@@ -715,8 +738,8 @@ public class MainActivity extends Activity {
     private void syncDialog(){
         if(busy||!admin())return;
         if(Build.VERSION.SDK_INT<26){message("Sincronização cifrada requer Android 8 ou superior.");return;}
-        LinearLayout body=dialogBody();body.addView(text("Use a mesma origem HTTPS e o mesmo código no celular e na TV. O cofre recebe apenas a biblioteca criptografada (até 1 MB).",14,MUTED,false));
-        EditText server=field("https://servidor-autorizado",false);server.setText(syncOrigin);server.setSaveEnabled(false);body.addView(server);
+        LinearLayout body=dialogBody();body.addView(text("Use a mesma origem HTTPS e o mesmo código no celular e na TV. O cofre recebe apenas a biblioteca criptografada (até 1 MB). A sincronização é manual, e o cofre de homologação expira após 30 dias sem atualização.",14,MUTED,false));
+        EditText server=field("https://servidor-autorizado",false);server.setText(syncOrigin.isEmpty()?NativeSyncHttp.DEFAULT_ORIGIN:syncOrigin);server.setSaveEnabled(false);body.addView(server);
         EditText code=field("Código de sincronização (43 caracteres)",true);code.setText(syncCode);code.setSaveEnabled(false);code.setFilters(new InputFilter[]{new InputFilter.LengthFilter(64)});body.addView(code);
         CheckBox show=new CheckBox(this);show.setText("Mostrar código");show.setTextColor(TEXT);show.setOnCheckedChangeListener((v,checked)->{code.setTransformationMethod(checked?null:android.text.method.PasswordTransformationMethod.getInstance());code.setSelection(code.length());});body.addView(show);
         add(body,button("Gerar novo código",()->{code.setText(NativeSyncCodec.newCode());show.setChecked(true);}));
@@ -1330,7 +1353,9 @@ public class MainActivity extends Activity {
         body.addView(text("M3U.CL • lista Brasil\nConsulta somente o catálogo HTTPS. Nenhuma transmissão é testada ou iniciada e nenhuma fonte é removida.",14,MUTED,false));
         boolean enabled=refreshEnabled();
         long last=refreshPrefs().getLong(refreshKey("last"),0);
-        body.addView(text("Consulta automática: "+(enabled?"ativada":"desativada")+(last>0?"\nÚltima tentativa: "+guideTime(last):"\nAinda não consultada"),13,ACCENT,true));
+        long success=refreshPrefs().getLong(refreshKey("success"),0);
+        boolean failed=refreshPrefs().getBoolean(refreshKey("failed"),false);
+        body.addView(text("Consulta automática: "+(enabled?"ativada":"desativada")+(last>0?"\nÚltima tentativa: "+guideTime(last)+(failed?" • indisponível":""):"\nAinda não consultada")+(success>0?"\nÚltima consulta concluída: "+guideTime(success):""),13,ACCENT,true));
         ScrollView scroll=new ScrollView(this);scroll.addView(body);
         AlertDialog dlg=new AlertDialog.Builder(this).setTitle("Lista oficial • Brasil").setView(scroll).setNegativeButton("Fechar",null).create();
         if(!pendingOfficial.isEmpty()){
@@ -1352,17 +1377,18 @@ public class MainActivity extends Activity {
     private void checkOfficial(boolean manual){
         if(!canRefresh()||busy||!foreground)return;
         long now=System.currentTimeMillis(),last=refreshPrefs().getLong(refreshKey("last"),0);
-        if(!manual&&!OfficialRefreshCore.due(refreshEnabled(),last,now,foreground,player==null&&!fullscreen&&!pipMode&&hasWindowFocus()&&pendingPickerProfile==null&&pendingBackupPass==null&&artworkPending==null,!pendingOfficial.isEmpty(),canRefresh()))return;
+        if(!manual&&!OfficialRefreshCore.due(refreshEnabled(),last,now,refreshPrefs().getBoolean(refreshKey("failed"),false),foreground,player==null&&!fullscreen&&!pipMode&&hasWindowFocus()&&pendingPickerProfile==null&&pendingBackupPass==null&&artworkPending==null,!pendingOfficial.isEmpty(),canRefresh()))return;
         String profile=profileState.active;refreshPrefs().edit().putLong(refreshKey("last"),now).apply();
         busy=true;if(manual)message("Consultando lista Brasil…");
         worker.submit(()->{
             try{List<LibraryCore.Entry> read=fetchOfficial();runOnUiThread(()->{
                 busy=false;if(isDestroyed()||isFinishing()||!profile.equals(profileState.active)||!canRefresh())return;
+                refreshPrefs().edit().putBoolean(refreshKey("failed"),false).putLong(refreshKey("success"),System.currentTimeMillis()).apply();
                 LibraryCore.Plan plan=LibraryCore.plan(entries,read);
                 pendingOfficial=plan.fresh.isEmpty()?Collections.emptyList():read;
                 if(manual&&foreground){if(!pendingOfficial.isEmpty()){List<LibraryCore.Entry> snapshot=pendingOfficial;review(snapshot,true);}else message("Lista Brasil consultada. Nenhuma fonte nova.");}
                 else if(foreground&&player==null)message(plan.fresh.isEmpty()?"Lista Brasil consultada. Nenhuma fonte nova.":plan.fresh.size()+" novas fontes para revisar em Configurações • Lista Brasil.");
-            });}catch(Exception ex){runOnUiThread(()->{busy=false;if(!isDestroyed()&&foreground&&(manual||player==null))message("Lista Brasil indisponível. Biblioteca preservada. Tente novamente ou importe o arquivo M3U.");});}
+            });}catch(Exception ex){runOnUiThread(()->{busy=false;if(!isDestroyed()&&profile.equals(profileState.active))refreshPrefs().edit().putBoolean(refreshKey("failed"),true).apply();if(!isDestroyed()&&foreground&&(manual||player==null))message("Lista Brasil indisponível. Biblioteca preservada. Tente novamente ou importe o arquivo M3U.");});}
         });
     }
     private void remoteDialog(){
@@ -1412,7 +1438,7 @@ public class MainActivity extends Activity {
     }
     private void createPlayer(boolean allowHttp,boolean qa){
         allowHttpForCurrent=allowHttp;qaMode=qa;
-        DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setUserAgent("UltraTV-Android/0.88")
+        DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setUserAgent("UltraTV-Android/0.89")
             .setAllowCrossProtocolRedirects(false).setConnectTimeoutMs(10000).setReadTimeoutMs(15000);
         DefaultDataSource.Factory regular=new DefaultDataSource.Factory(this,http);
         ResolvingDataSource.Factory secure=new ResolvingDataSource.Factory(regular,spec->{
@@ -1424,6 +1450,7 @@ public class MainActivity extends Activity {
         activePolicy=PlaybackTuning.policy(this,false);
         player=new ExoPlayer.Builder(this).setSeekBackIncrementMs(10000).setSeekForwardIncrementMs(10000).setLoadControl(PlaybackTuning.load(activePolicy)).setMediaSourceFactory(new DefaultMediaSourceFactory(secure)).build();
         PlaybackTuning.apply(player,activePolicy);
+        PlaybackLanguages.apply(this,profileState.active,player);
         player.setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),true);
         video.setPlayer(player);
         final ExoPlayer owner=player;
@@ -1546,7 +1573,7 @@ public class MainActivity extends Activity {
     private void trackDialog(int type,String heading){
         if(player==null)return;
         List<String> names=new ArrayList<>();List<TrackSelectionOverride> choices=new ArrayList<>();
-        names.add(type==C.TRACK_TYPE_TEXT?"Automático / padrão":type==C.TRACK_TYPE_VIDEO?"Automático (preferência do aparelho)":"Automático");choices.add(null);
+        names.add(type==C.TRACK_TYPE_TEXT?"Usar preferência do perfil":type==C.TRACK_TYPE_VIDEO?"Automático (preferência do aparelho)":"Usar preferência do perfil");choices.add(null);
         if(type==C.TRACK_TYPE_TEXT){names.add("Desativar legendas");choices.add(null);}
         for(Tracks.Group group:player.getCurrentTracks().getGroups())if(group.getType()==type)
             for(int i=0;i<group.length;i++)if(group.isTrackSupported(i)){
@@ -1555,7 +1582,7 @@ public class MainActivity extends Activity {
             }
         final int g=generation;new AlertDialog.Builder(this).setTitle(heading).setItems(names.toArray(new String[0]),(d,index)->{
             if(player==null||g!=generation)return;
-            TrackSelectionParameters.Builder p=player.getTrackSelectionParameters().buildUpon().clearOverridesOfType(type).setTrackTypeDisabled(type,type==C.TRACK_TYPE_TEXT&&index==1);
+            TrackSelectionParameters.Builder p=player.getTrackSelectionParameters().buildUpon().clearOverridesOfType(type).setTrackTypeDisabled(type,type==C.TRACK_TYPE_TEXT&&(index==1||index==0&&LanguagePreferenceCore.disabled(PlaybackLanguages.get(this,profileState.active,true))));
             if(choices.get(index)!=null)p.addOverride(choices.get(index));
             player.setTrackSelectionParameters(p.build());message(heading+": "+names.get(index));
         }).setNegativeButton("Fechar",null).show();
@@ -1570,6 +1597,11 @@ public class MainActivity extends Activity {
     void startQaLandscape(){startQa(0);if(!isTv){setVodLandscape(true);arrangeWorkspace();}else{qaTvCinema=true;fullscreen=true;immersive();arrangeWorkspace();video.requestFocus();}}
     boolean qaLandscapeMode(){return vodLandscape&&fullscreen;}
     boolean qaVideoFits(){return video!=null&&video.getWidth()>0&&video.getHeight()>0&&video.getWidth()<=outer.getWidth()&&video.getHeight()<=outer.getHeight();}
+    void qaSetLanguages(String audio,String subtitles){PlaybackLanguages.save(this,profileState.active,false,audio);PlaybackLanguages.save(this,profileState.active,true,subtitles);}
+    boolean qaLanguageSelected(String audio,String subtitles,boolean disabled){
+        if(player==null)return false;TrackSelectionParameters p=player.getTrackSelectionParameters();
+        return p.preferredAudioLanguages.contains(audio)&&(subtitles==null||p.preferredTextLanguages.contains(subtitles))&&p.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)==disabled;
+    }
     void qaSetPlaybackMode(String mode){PlaybackTuning.save(this,PlaybackPolicy.Mode.parse(mode));}
     int qaVideoLimit(){return player==null?-1:player.getTrackSelectionParameters().maxVideoHeight;}
     int qaBitrateLimit(){return player==null?-1:player.getTrackSelectionParameters().maxVideoBitrate;}

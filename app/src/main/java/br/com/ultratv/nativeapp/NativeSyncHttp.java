@@ -10,6 +10,7 @@ import javax.net.ssl.HttpsURLConnection;
 /** The native vault uses platform HTTPS validation; rejects redirects, credentials in URLs and unbounded responses. */
 public final class NativeSyncHttp {
     private NativeSyncHttp(){}
+    public static final String DEFAULT_ORIGIN="https://ultratv-sync-homologacao.workspace-de-8016.chatgpt.site";
     private static final int MAX_WIRE=1_400_000+2048;
     private static final long MAX_REVISION=9007199254740991L;
     private static final Pattern RECEIVED=Pattern.compile("\\A\\s*\\{\\s*\"revision\"\\s*:\\s*(\\d{1,16})\\s*,\\s*\"envelope\"\\s*:\\s*\\{\\s*\"version\"\\s*:\\s*1\\s*,\\s*\"iv\"\\s*:\\s*\"([A-Za-z0-9_-]{16})\"\\s*,\\s*\"data\"\\s*:\\s*\"([A-Za-z0-9_-]+)\"\\s*\\}\\s*\\}\\s*\\z");

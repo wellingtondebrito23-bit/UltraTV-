@@ -652,6 +652,15 @@ public class PlaybackTest {
             }
         }finally{store.write(before);}
     }
+    @Test public void languagePreferencesApplyToNewPlayback(){
+        android.content.Context ctx=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getTargetContext();
+        String profile=ProfileCore.OWNER,oldAudio=PlaybackLanguages.get(ctx,profile,false),oldText=PlaybackLanguages.get(ctx,profile,true);
+        try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+            scenario.onActivity(a->{a.qaSetLanguages("pt","en");a.startQa(0);assertTrue(a.qaLanguageSelected("pt","en",false));});
+            scenario.onActivity(a->{a.qaSetLanguages("es","off");a.startQa(0);assertTrue(a.qaLanguageSelected("es",null,true));});
+            assertEquals("es",PlaybackLanguages.get(ctx,profile,false));assertEquals("off",PlaybackLanguages.get(ctx,profile,true));
+        }finally{PlaybackLanguages.save(ctx,profile,false,oldAudio);PlaybackLanguages.save(ctx,profile,true,oldText);}
+    }
     @Test public void decodeMp4(){decodeAndAdvance(0);}
     @Test public void decodeHls(){decodeAndAdvance(1);}
     @Test public void decodeDash(){decodeAndAdvance(2);}
