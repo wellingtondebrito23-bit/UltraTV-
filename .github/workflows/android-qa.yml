@@ -6,6 +6,9 @@ on:
       - '.github/workflows/android-preview.yml'
       - '.github/workflows/android-qa.yml'
       - 'scripts/capture-mobile-preview.py'
+      - '.github/workflows/android-release-candidate.yml'
+      - 'scripts/sign-release.sh'
+      - 'scripts/GUIA-ASSINATURA-LOCAL.txt'
   workflow_dispatch:
 permissions:
   contents: read
