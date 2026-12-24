@@ -636,7 +636,7 @@ public class PlaybackTest {
                 assertEquals("Nenhuma mídia deve abrir antes da confirmação",0,clip.requests.get());clickActiveDialog("Cancelar");
                 scenario.onActivity(a->{assertTrue(a.qaCatalogOnly());button(a.getWindow().getDecorView(),"▶ Canal QA Local • HTTP").performClick();});
                 clickActiveDialog("Reproduzir HTTP");awaitLocalFrame(scenario);
-                assertTrue(clip.requests.get()>0);captureSelectionQa(ctx,"player-apos-clique-qa");
+                assertTrue(clip.requests.get()>0);scenario.onActivity(a->assertEquals(750,a.qaStartupBuffer()));captureSelectionQa(ctx,"player-apos-clique-qa");
                 scenario.onActivity(a->{assertTrue(a.qaPlaybackAreaVisible());assertTrue(a.qaPlayerPresent());button(a.getWindow().getDecorView(),"Parar").performClick();assertTrue(a.qaCatalogOnly());});
                 SystemClock.sleep(200);captureSelectionQa(ctx,"catalogo-apos-parar-qa");
                 scenario.onActivity(a->button(a.getWindow().getDecorView(),"▶ Canal QA Local • HTTP").performClick());
@@ -660,6 +660,21 @@ public class PlaybackTest {
             scenario.onActivity(a->{a.qaSetLanguages("es","off");a.startQa(0);assertTrue(a.qaLanguageSelected("es",null,true));});
             assertEquals("es",PlaybackLanguages.get(ctx,profile,false));assertEquals("off",PlaybackLanguages.get(ctx,profile,true));
         }finally{PlaybackLanguages.save(ctx,profile,false,oldAudio);PlaybackLanguages.save(ctx,profile,true,oldText);}
+    }
+    @Test public void cinemaChromeOverlaysVideoAndRestoresCatalog(){
+        try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+            scenario.onActivity(a->{a.startQaLandscape();assertTrue(a.qaChromeOverVideo());assertTrue(a.qaCinemaMode());assertEquals(1500,a.qaStartupBuffer());a.onBackPressed();assertTrue(a.qaCatalogOnly());assertFalse(a.qaChromeOverVideo());});
+        }
+    }
+    @Test public void playerExperiencePersistsAndApplies(){
+        android.content.Context ctx=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getTargetContext();
+        String p=ProfileCore.OWNER;PlayerExperienceCore.Image oldImage=PlayerExperience.image(ctx,p);PlayerExperienceCore.Captions oldCaptions=PlayerExperience.captions(ctx,p);float oldSpeed=PlayerExperience.speed(ctx,p);boolean oldNext=PlayerExperience.autoNext(ctx,p);
+        try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+            PlayerExperience.setImage(ctx,p,PlayerExperienceCore.Image.ZOOM);PlayerExperience.setCaptions(ctx,p,PlayerExperienceCore.Captions.LARGE);PlayerExperience.setSpeed(ctx,p,1.5f);PlayerExperience.setAutoNext(ctx,p,false);
+            scenario.onActivity(a->{a.startQa(0);assertEquals(androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM,a.qaResizeMode());assertEquals(1.5f,a.qaPlaybackSpeed(),.001f);assertFalse(a.qaAutoNext());});
+            PlayerExperience.setImage(ctx,p,PlayerExperienceCore.Image.FIT);PlayerExperience.setSpeed(ctx,p,1f);PlayerExperience.setAutoNext(ctx,p,true);
+            scenario.onActivity(a->{a.startQa(0);assertEquals(androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT,a.qaResizeMode());assertEquals(1f,a.qaPlaybackSpeed(),.001f);assertTrue(a.qaAutoNext());});
+        }finally{PlayerExperience.setImage(ctx,p,oldImage);PlayerExperience.setCaptions(ctx,p,oldCaptions);PlayerExperience.setSpeed(ctx,p,oldSpeed);PlayerExperience.setAutoNext(ctx,p,oldNext);}
     }
     @Test public void decodeMp4(){decodeAndAdvance(0);}
     @Test public void decodeHls(){decodeAndAdvance(1);}

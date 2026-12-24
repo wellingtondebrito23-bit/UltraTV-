@@ -21,8 +21,9 @@ final class PlaybackTuning {
         return manager!=null&&(manager.isLowRamDevice()||manager.getMemoryClass()<=128);
     }
     static PlaybackPolicy policy(Context c,boolean multi){
-        return PlaybackPolicy.of(mode(c),lowMemory(c),multi);
+        return policy(c,multi,false);
     }
+    static PlaybackPolicy policy(Context c,boolean multi,boolean live){return PlaybackPolicy.of(mode(c),lowMemory(c),multi,live);}
     static DefaultLoadControl load(PlaybackPolicy p){
         DefaultLoadControl.Builder b=new DefaultLoadControl.Builder()
             .setBufferDurationsMs(p.minMs,p.maxMs,p.startMs,p.rebufferMs);

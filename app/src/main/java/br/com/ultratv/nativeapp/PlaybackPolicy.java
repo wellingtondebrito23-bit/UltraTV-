@@ -16,13 +16,16 @@ public final class PlaybackPolicy {
         width=w;height=h;bitrate=b;minMs=min;maxMs=max;startMs=start;rebufferMs=rebuffer;targetBytes=bytes;
     }
     /** Prefer compact buffers on low-memory devices and split-screen. Byte targets are not hard caps. */
-    public static PlaybackPolicy of(Mode mode,boolean lowMemory,boolean multi){
+    public static PlaybackPolicy of(Mode mode,boolean lowMemory,boolean multi){return of(mode,lowMemory,multi,false);}
+    /** Live profiles trade a smaller initial buffer for quicker channel changes. */
+    public static PlaybackPolicy of(Mode mode,boolean lowMemory,boolean multi,boolean live){
         if(mode==null)mode=Mode.AUTO;
         int w=Integer.MAX_VALUE,h=Integer.MAX_VALUE,b=Integer.MAX_VALUE;
         if(mode==Mode.BALANCED){w=1920;h=1080;b=6_000_000;}
         if(mode==Mode.ECONOMY){w=854;h=480;b=1_200_000;}
         if(lowMemory||multi){w=Math.min(w,1280);h=Math.min(h,720);b=Math.min(b,3_000_000);}
         if(multi)return new PlaybackPolicy(w,h,b,8000,20000,1500,2500,16*1024*1024);
+        if(live)return new PlaybackPolicy(w,h,b,lowMemory?7000:10000,(lowMemory||mode==Mode.ECONOMY)?18000:30000,750,2000,lowMemory||mode==Mode.ECONOMY?24*1024*1024:-1);
         if(lowMemory||mode==Mode.ECONOMY)return new PlaybackPolicy(w,h,b,10000,25000,1500,3000,24*1024*1024);
         return new PlaybackPolicy(w,h,b,15000,45000,1500,3500,-1);
     }

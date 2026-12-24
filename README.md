@@ -123,3 +123,13 @@ Não há APK para Tizen (Samsung), webOS (LG) ou iOS. Não há catálogo ilimita
 - Ação Assistir com cor primária, créditos e ferramentas secundárias abaixo; filtros não aparecem quando não têm efeito.
 - Não altera fontes, dados do usuário, licenças nem funcionamento de reprodução.
 - Testes de apresentação adicionais; APK dedicado à homologação.
+
+## 0.90 — UltraTV Player 2.0 (QA)
+- Preserva catálogo e navegação; a janela de reprodução só aparece após seleção explícita.
+- Modo cinema com barra de ações sobreposta, controles nativos de mídia e ocultação automática; janela compacta conserva catálogo.
+- Preferências por perfil: formato original/zoom proporcional, tamanho de legendas, velocidade VOD, gestos opcionais e próximo episódio automático.
+- Gestos no celular em tela cheia: toque duplo retrocede/avança 10 s no VOD; arraste vertical à esquerda ajusta brilho da janela e à direita o volume de mídia; acessibilidade por exploração de toque respeitada.
+- Buffer separado para TV ao vivo; controles canal anterior/próximo, retorno ao vivo quando seekable, guia da transmissão e seleção explícita de fontes.
+- Diagnóstico local com tempo até primeira imagem, estimativa de banda e quadros descartados; fallback de decodificador quando suportado.
+- Sessão de mídia para teclas e controles do Android enquanto o player está ativo; pausa em segundo plano preservada.
+- Recursos dependentes do provedor/hardware (DVR, HDR/4K/HEVC, Cast, marcações de introdução, prévias de cenas) exigem fontes e dispositivos compatíveis. Não promete disponibilidade destes recursos em qualquer mídia. 
