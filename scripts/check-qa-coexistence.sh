@@ -3,7 +3,7 @@ set -euo pipefail
 if [[ $# -ne 2 ]]; then echo "usage: check-qa-coexistence.sh previous.apk candidate.apk" >&2; exit 2; fi
 # This script is for dedicated disposable QA emulators, never user devices.
 old="br.com.ultratv.nativeapp.qa100"
-new="br.com.ultratv.nativeapp.qa104"
+new="br.com.ultratv.nativeapp.qa105"
 printf '%s  %s\n' '367a868ec227a1137c738b1a571102710c66d694a2b3b93742e5770696337d70' "$1" | sha256sum -c -
 adb install -r "$1"
 adb shell "run-as $old sh -c 'mkdir -p files && printf RC2_SENTINEL_QA > files/coexistence-qa.txt'"

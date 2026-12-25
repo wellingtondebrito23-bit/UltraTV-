@@ -29,6 +29,35 @@ public class PlaybackTest {
         if(v instanceof android.view.ViewGroup){android.view.ViewGroup g=(android.view.ViewGroup)v;for(int i=0;i<g.getChildCount();i++){android.widget.Button b=button(g.getChildAt(i),label);if(b!=null)return b;}}
         return null;
     }
+    @Test public void metadataMatchingAndIntroRules() throws Exception {
+        org.json.JSONObject row=new org.json.JSONObject().put("id",101).put("title","História QA").put("original_title","QA Story").put("release_date","2021-05-12").put("overview","Sinopse sintética").put("vote_average",8.1).put("vote_count",4);
+        org.json.JSONObject other=new org.json.JSONObject().put("id",102).put("title","História QA").put("release_date","2023-05-12");
+        org.json.JSONObject results=new org.json.JSONObject().put("results",new org.json.JSONArray().put(row).put(other)).put("total_pages",1);
+        MetadataCore.Query query=new MetadataCore.Query("Historia QA (2021) [L] [HDR]",false);
+        assertEquals("2021",query.year);assertEquals(101,MetadataCore.match(query,results).getInt("id"));
+        assertNull(MetadataCore.match(new MetadataCore.Query("História QA",false),results));
+        assertNull(MetadataCore.match(new MetadataCore.Query("História QA (2022)",false),results));
+        assertNull(MetadataCore.match(new MetadataCore.Query("História QA (2021)",true),results));
+        assertTrue(MetadataCore.description(row,false).contains("Sinopse sintética"));
+        assertTrue(MetadataCore.posterPath("/poster_qa.jpg"));assertFalse(MetadataCore.posterPath("/../private.jpg"));
+        assertFalse(MetadataCore.posterPath("https://example.test/a.jpg"));
+        assertEquals(90000L,IntroCore.target(0,180000,true,0,90));
+        assertEquals(-1L,IntroCore.target(90000,180000,true,0,90));
+        assertEquals(-1L,IntroCore.target(0,90000,true,0,90));
+        assertEquals(-1L,IntroCore.target(2000,180000,false,0,90));
+        assertEquals(-1L,IntroCore.target(4000,180000,true,5,90));
+        assertEquals(12000L,IntroCore.target(5000,180000,true,5,12));
+        assertFalse(IntroCore.valid(10,9));assertFalse(IntroCore.valid(0,601));
+        android.content.Context ctx=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getTargetContext();
+        TitleMetadata metadata=new TitleMetadata(ctx);String profile="qa-metadata-fixture";
+        try{
+            assertFalse(metadata.enabled(profile));metadata.enable(profile,"qa_fixture_not_a_real_provider_token_1234567890");assertTrue(metadata.enabled(profile));
+            // Only exercise token storage and local cache. No requests to TMDB.
+            assertNull(metadata.lookup(profile,new MetadataCore.Query("",false)));
+            metadata.disable(profile);assertFalse(metadata.enabled(profile));
+        }finally{metadata.disable(profile);metadata.clear(profile);metadata.close();}
+    }
+
     @Test public void navigation(){
         try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
             scenario.onActivity(a->{
@@ -789,9 +818,12 @@ public class PlaybackTest {
             BulkCatalog.Title amb=BulkCatalog.search(ctx,profile,"Animes","",0,1).get(0);
             assertNull(BulkCatalog.nextEpisode(ctx,profile,BulkCatalog.items(ctx,profile,amb.id,1,0,1).get(0).entry(amb)));
             assertEquals(0,clip.requests.get());seventh.favorite=true;store.write(java.util.Collections.singletonList(seventh));
+            String intro=profile+"."+ArtworkCore.series(SeriesCore.parse(seventh).key);
+            ctx.getSharedPreferences("intro_intervals_v1",android.content.Context.MODE_PRIVATE).edit().putInt(intro+".start",0).putInt(intro+".end",3).commit();
             try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
                 scenario.onActivity(a->{android.view.View root=a.getWindow().getDecorView();button(root,"Favoritos").performClick();android.widget.Button episode=button(root,seventh.name);assertNotNull(episode);episode.performClick();assertTrue(a.qaCatalogOnly());assertNotNull(button(root,"Todas as temporadas e episódios"));button(root,"Assistir").performClick();});
                 assertEquals(0,clip.requests.get());clickActiveDialog("Reproduzir HTTP");awaitLocalFrame(scenario);
+                scenario.onActivity(a->{android.widget.Button skip=button(a.getWindow().getDecorView(),"Pular abertura");assertNotNull(skip);assertEquals(android.view.View.VISIBLE,skip.getVisibility());skip.performClick();assertTrue("Abertura deve saltar para 3 s",a.qaPosition()>=2900);});
                 AtomicBoolean ready=new AtomicBoolean(false);long end=SystemClock.elapsedRealtime()+6000;
                 while(SystemClock.elapsedRealtime()<end&&!ready.get()){scenario.onActivity(a->{android.widget.Button next=button(a.getWindow().getDecorView(),"Próximo episódio");ready.set(next!=null&&next.getVisibility()==android.view.View.VISIBLE);});if(!ready.get())SystemClock.sleep(100);}
                 assertTrue("Próximo indexado não ficou disponível",ready.get());assertEquals("Não deve pré-carregar outras fontes importadas",1,store.read().stream().filter(BulkCatalog::imported).count());

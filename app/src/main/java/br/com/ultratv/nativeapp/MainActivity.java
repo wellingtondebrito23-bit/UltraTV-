@@ -38,6 +38,8 @@ public class MainActivity extends Activity {
     private char[] pendingBackupPass;
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
+    private TitleMetadata metadata;
+    private final ExecutorService metadataWorker=new ThreadPoolExecutor(1,1,0L,TimeUnit.MILLISECONDS,new ArrayBlockingQueue<Runnable>(48),new ThreadPoolExecutor.AbortPolicy());
     private final ExecutorService artworkWorker=new ThreadPoolExecutor(1,1,0L,TimeUnit.MILLISECONDS,new ArrayBlockingQueue<Runnable>(32),new ThreadPoolExecutor.DiscardOldestPolicy());
     private final android.util.LruCache<String,android.graphics.Bitmap> artworkThumbs=new android.util.LruCache<String,android.graphics.Bitmap>(4*1024*1024){
         @Override protected int sizeOf(String key,android.graphics.Bitmap b){return b.getAllocationByteCount();}
@@ -151,7 +153,7 @@ public class MainActivity extends Activity {
     private boolean pipMode=false, vodLandscape=false, qaTvCinema=false;
     private int previousOrientation=android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
     private TextView playerStatus;
-    private Button fullAction,pipAction,nextAction,previousAction,cancelNextAction,otherSourcesAction,favoritesShortcut;
+    private Button fullAction,pipAction,nextAction,skipIntroAction,previousAction,cancelNextAction,otherSourcesAction,favoritesShortcut;
     private Runnable nextCountdown;
     private boolean countdownActive=false;
     private int columns(){int w=getResources().getConfiguration().screenWidthDp;return isTv?Math.max(3,Math.min(6,w/190)):Math.max(2,Math.min(5,w/155));}
@@ -186,14 +188,18 @@ public class MainActivity extends Activity {
         Button b=button(name,open);b.setAllCaps(false);b.setMaxLines(3);b.setEllipsize(TextUtils.TruncateAt.END);b.setGravity(Gravity.CENTER);b.setTextSize(isTv?16:13);b.setPadding(px(5),px(7),px(5),px(8));b.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
         int split=name.indexOf('\n');if(split>=0){android.text.SpannableString label=new android.text.SpannableString(name);label.setSpan(new android.text.style.RelativeSizeSpan(.84f),split+1,name.length(),android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);label.setSpan(new android.text.style.ForegroundColorSpan(MUTED),split+1,name.length(),android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);b.setText(label);}
         b.setContentDescription(name.replace('\n',' ') +(e!=null&&!e.group.isEmpty()?" • "+e.group:""));
-        int w=posterWidth(),h=posterHeight();defaultPoster(b,e,w,h);attachPoster(b,artId,w,h);return b;
+        int w=posterWidth(),h=posterHeight();defaultPoster(b,e,w,h);attachPoster(b,artId,w,h);
+        if(e!=null&&OpenCatalog.work(e)==null&&!store.hasArtwork(artId)){
+            SeriesCore.Episode ep=SeriesCore.parse(e);
+            requestMetadata(b,new MetadataCore.Query(ep==null?e.name:ep.title,ep!=null),r->{if(r.poster!=null)posterDrawable(b,new android.graphics.drawable.BitmapDrawable(getResources(),r.poster),w,h);},false);
+        }return b;
     }
     private void appendPosterButtons(List<Button> cards){
         int cols=columns();for(int i=0;i<cards.size();i+=cols){LinearLayout line=horizontal();line.setGravity(Gravity.TOP);catalog.addView(line,new LinearLayout.LayoutParams(-1,-2));for(int k=0;k<cols;k++){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,px(posterHeight()+(isTv?76:68)),1);lp.setMargins(px(3),px(3),px(3),px(3));if(i+k<cards.size())line.addView(cards.get(i+k),lp);else{View space=new View(this);line.addView(space,lp);}}}
     }
     private void updateVodControls(){
         if(playerControls==null||playerChrome==null)return;
-        boolean enabled=player!=null&&!pipMode;
+        refreshIntro();boolean enabled=player!=null&&!pipMode;
         boolean show=enabled&&(!fullscreen||radio()||countdownActive||qaMode||video.isControllerFullyVisible()||recoveryIssue!=RecoveryCore.Issue.NONE||(isTv&&playerChrome.hasFocus()));
         playerChrome.setVisibility(show?View.VISIBLE:View.GONE);
         playerControls.setVisibility(show?View.VISIBLE:View.GONE);
@@ -309,7 +315,7 @@ public class MainActivity extends Activity {
     private final String[] navTargets={OnDemandCore.HOME,"Filmes","Séries","Infantil","Animes","Doramas"};
 
     @Override public void onCreate(Bundle saved){
-        super.onCreate(saved);
+        super.onCreate(saved);metadata=new TitleMetadata(this);
         isTv=(getResources().getConfiguration().uiMode&Configuration.UI_MODE_TYPE_MASK)==Configuration.UI_MODE_TYPE_TELEVISION;
         profileMetaStore=new SecureLibrary(this);store=profileMetaStore;
         try{profileState=profileMetaStore.readProfiles();}catch(Exception ex){profilesReadable=false;writable=false;}
@@ -427,6 +433,7 @@ public class MainActivity extends Activity {
         add(controls,button("Parar",()->stop(true)));
         fullAction=addVideoAction(controls,"Tela cheia",this::toggleFullscreen);
         add(controls,button("Ajustes do player",this::playerOptions));
+        skipIntroAction=addVideoAction(controls,"Pular abertura",this::skipIntro);skipIntroAction.setVisibility(View.GONE);
         quickCaptions=addVideoAction(controls,"Legendas",()->trackDialog(C.TRACK_TYPE_TEXT,"Legendas"));
         quickAudio=button("Áudio",()->trackDialog(C.TRACK_TYPE_AUDIO,"Áudio"));add(controls,quickAudio);
         nextAction=addVideoAction(controls,"Próximo episódio",this::nextEpisode);
@@ -859,13 +866,115 @@ public class MainActivity extends Activity {
             }catch(Exception e){runOnUiThread(()->{busy=false;switchingProfile=false;if(!isDestroyed())message("Perfil indisponível. Troca cancelada; dados anteriores preservados.");});}
         });
     }
+    private boolean metadataEnabled(){return metadata!=null&&profilesReadable&&!profileState.restricted()&&metadata.enabled(profileState.active);}
+    private MetadataCore.Query bulkMetadataQuery(BulkCatalog.Title t){return new MetadataCore.Query(t.name,t.seasons>0||"Séries".equals(t.category)||"Doramas".equals(t.category));}
+    private interface MetadataSink{void accept(TitleMetadata.Result r);}
+    // Load the small set of cards actually visible, never the entire private catalogue.
+    private void requestMetadata(View v,MetadataCore.Query q,MetadataSink sink,boolean detail){
+        if(!metadataEnabled()||q.title.isEmpty()||q.title.length()>240)return;
+        final String profile=profileState.active;
+        final boolean[] started={false};
+        final ViewTreeObserver.OnScrollChangedListener[] watcher={null};
+        Runnable start=()->{
+            if(started[0]||isDestroyed()||!v.isAttachedToWindow()||!metadataEnabled()||!profile.equals(profileState.active)||!v.getGlobalVisibleRect(new android.graphics.Rect()))return;
+            started[0]=true;
+            try{metadataWorker.execute(()->{
+                TitleMetadata.Result result=null;
+                try{if(metadata.enabled(profile))result=metadata.lookup(profile,q);}catch(Exception ignored){}
+                final TitleMetadata.Result found=result;
+                handler.post(()->{
+                    if(isDestroyed()||!v.isAttachedToWindow()||!metadataEnabled()||!profile.equals(profileState.active)){if(found!=null&&found.poster!=null)found.poster.recycle();return;}
+                    if(found!=null)sink.accept(found);
+                    else if(detail)sink.accept(new TitleMetadata.Result("Sem correspondência segura ou serviço indisponível. Confira o token e tente novamente.",null));
+                });
+            });}catch(RejectedExecutionException ex){started[0]=false;if(detail)sink.accept(new TitleMetadata.Result("Busca ocupada. Abra novamente em instantes.",null));}
+        };
+        watcher[0]=start::run;
+        View.OnAttachStateChangeListener attach=new View.OnAttachStateChangeListener(){
+            public void onViewAttachedToWindow(View view){view.getViewTreeObserver().addOnScrollChangedListener(watcher[0]);view.post(start);}
+            public void onViewDetachedFromWindow(View view){if(view.getViewTreeObserver().isAlive())view.getViewTreeObserver().removeOnScrollChangedListener(watcher[0]);view.removeOnAttachStateChangeListener(this);}
+        };
+        v.addOnAttachStateChangeListener(attach);
+        if(v.isAttachedToWindow())attach.onViewAttachedToWindow(v);
+    }
+    private void appendMetadata(LinearLayout parent,MetadataCore.Query query){
+        if(!metadataEnabled())return;
+        LinearLayout row=horizontal();row.setGravity(Gravity.TOP);
+        ImageView image=new ImageView(this);image.setScaleType(ImageView.ScaleType.FIT_CENTER);image.setContentDescription("Capa do título");image.setVisibility(View.GONE);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(px(isTv?150:104),px(isTv?210:150));lp.rightMargin=px(12);row.addView(image,lp);
+        TextView info=text("Buscando informações do TMDB…",15,TEXT,false);row.addView(info,new LinearLayout.LayoutParams(0,-2,1));parent.addView(row,new LinearLayout.LayoutParams(-1,-2));
+        parent.addView(text("Dados e imagens: TMDB",11,MUTED,false));
+        requestMetadata(info,query,r->{info.setText(r.description);if(r.poster!=null){image.setImageBitmap(r.poster);image.setVisibility(View.VISIBLE);}},true);
+    }
+    private void showBulkPresentation(BulkCatalog.Title t){
+        if(!metadataEnabled()||t.seasons==0){showBulkTitle(t);return;}
+        String profile=profileState.active;int rev=bulkRevision;
+        LinearLayout body=dialogBody();body.addView(text(CatalogPresentation.category(t.category)+(t.seasons>0?" · "+t.seasons+" temporadas":""),
+            14,ACCENT,true));
+        if(t.seasons>0)body.addView(text(t.items+" episódios",14,MUTED,false));
+        appendMetadata(body,bulkMetadataQuery(t));ScrollView scroll=new ScrollView(this);scroll.addView(body);
+        new AlertDialog.Builder(this).setTitle(t.name).setView(scroll).setPositiveButton(t.seasons>0?"Temporadas e episódios":"Assistir",(d,w)->{if(bulkCurrent(profile,rev))showBulkTitle(t);}).setNegativeButton("Voltar",null).show();
+    }
+    private void metadataSettings(){
+        if(!admin())return;final String profile=profileState.active;
+        LinearLayout body=dialogBody();
+        body.addView(text("Capas e informações por título",18,ACCENT,true));
+        body.addView(text("Ative com seu token de leitura da API do TMDB. Apenas o título e, quando disponível, o ano e o tipo são pesquisados ao visualizar itens. Os endereços de reprodução nunca são enviados. Uso pessoal, com cache local de até 1.024 títulos; resultados ambíguos ficam sem capa para evitar erros.",14,TEXT,false));
+        body.addView(text("Status: "+(metadata.enabled(profile)?"ativado":"desativado"),14,MUTED,true));
+        EditText token=field("Token de leitura TMDB (Bearer)",true);body.addView(token);
+        body.addView(text("Sobre / Créditos: This product uses the TMDB API but is not endorsed or certified by TMDB.\nhttps://www.themoviedb.org",12,MUTED,false));
+        ScrollView scroll=new ScrollView(this);scroll.addView(body);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Capas e informações").setView(scroll).setPositiveButton("Ativar / atualizar",null).setNegativeButton("Fechar",null).setNeutralButton("Desativar e limpar",(d,w)->{
+            if(!profile.equals(profileState.active))return;
+            metadata.disable(profile);try{metadataWorker.execute(()->{try{metadata.clear(profile);}catch(Exception ignored){}});}catch(RejectedExecutionException ignored){}render();message("Integração desativada.");
+        }).create();
+        dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(!profile.equals(profileState.active)||!admin())return;String value=token.getText().toString().trim();
+            if(!value.matches("[A-Za-z0-9._-]{30,600}")){token.setError("Informe o token de leitura válido.");return;}
+            try{metadataWorker.execute(()->{boolean ok=false;try{metadata.enable(profile,value);ok=true;}catch(Exception ignored){}final boolean done=ok;
+                handler.post(()->{if(!isDestroyed()&&profile.equals(profileState.active)){render();message(done?"Metadados ativados. Abra um título para consultar.":"Não foi possível proteger o token.");}});
+            });token.setText("");dialog.dismiss();}catch(RejectedExecutionException ex){token.setError("Aguarde as buscas atuais.");}
+        }));dialog.show();
+    }
+    private String introKey(){
+        if(current==null||qaMode||!SeriesCore.episodic(current.category))return null;
+        SeriesCore.Episode ep=SeriesCore.parse(current);return ep==null?null:profileState.active+"."+ArtworkCore.series(ep.key);
+    }
+    private SharedPreferences introPrefs(){return getSharedPreferences("intro_intervals_v1",MODE_PRIVATE);}
+    private int[] introInterval(String key){
+        int start=introPrefs().getInt(key+".start",0),end=introPrefs().getInt(key+".end",IntroCore.DEFAULT_END);
+        return IntroCore.valid(start,end)?new int[]{start,end}:new int[]{0,IntroCore.DEFAULT_END};
+    }
+    private long introTarget(){
+        String key=introKey();if(key==null||player==null||pipMode||player.isCurrentMediaItemLive())return -1;
+        int[] interval=introInterval(key);return IntroCore.target(player.getCurrentPosition(),player.getDuration(),player.isCurrentMediaItemSeekable(),interval[0],interval[1]);
+    }
+    private void refreshIntro(){
+        if(skipIntroAction==null)return;long target=introTarget();skipIntroAction.setVisibility(target>=0?View.VISIBLE:View.GONE);
+        if(target>=0)skipIntroAction.setContentDescription("Pular abertura manual para "+target/1000+" segundos");
+    }
+    private void skipIntro(){long target=introTarget();if(target<0)return;cancelNext(false);player.seekTo(target);refreshIntro();message("Abertura pulada para "+target/1000+" s.");}
+    private void introSettings(){
+        String key=introKey();if(key==null)return;int[] interval=introInterval(key);int g=generation;
+        LinearLayout body=dialogBody();body.addView(text("Intervalo manual por série. O padrão é 0–90 s; ajuste conforme a abertura real. Não há detecção automática.",14,TEXT,false));
+        EditText start=field("Início em segundos",false),end=field("Fim em segundos",false);
+        start.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);end.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        start.setText(Integer.toString(interval[0]));end.setText(Integer.toString(interval[1]));body.addView(text("Início (s)",13,MUTED,false));body.addView(start);body.addView(text("Fim (s)",13,MUTED,false));body.addView(end);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Abertura da série").setView(body).setPositiveButton("Salvar",null).setNegativeButton("Cancelar",null).create();
+        dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(g!=generation||!key.equals(introKey())){dialog.dismiss();return;}
+            try{int a=Integer.parseInt(start.getText().toString()),b=Integer.parseInt(end.getText().toString());if(!IntroCore.valid(a,b))throw new IllegalArgumentException();
+                introPrefs().edit().putInt(key+".start",a).putInt(key+".end",b).apply();dialog.dismiss();refreshIntro();message("Intervalo de abertura salvo.");
+            }catch(Exception ex){end.setError("Intervalo válido: início < fim, até 600 s.");}
+        }));dialog.show();
+    }
     private void settingsDialog(){
         if(switchingProfile||busy){message("Conclua a operação em andamento.");return;}
         if(!profilesReadable){message("Perfis indisponíveis. Os registros não foram alterados.");return;}
         if(profileState.restricted()){profileMenu();return;}
         LinearLayout body=dialogBody();ScrollView scroll=new ScrollView(this);scroll.addView(body);
         AlertDialog dlg=new AlertDialog.Builder(this).setTitle("Configurações").setView(scroll).setNegativeButton("Fechar",null).create();
-        settingsGroup(body,dlg,"Biblioteca",new String[]{"Adicionar fonte","Importar arquivo M3U / M3U8","Importar lista HTTPS","Importar lista extensa","Importar catálogo UltraCine","Remover catálogo importado","Fontes a revisar"},new Runnable[]{this::addDialog,this::openFile,this::remoteDialog,this::largeDialog,this::bulkImportDialog,this::removeBulkDialog,()->select("A revisar")});
+        settingsGroup(body,dlg,"Biblioteca",new String[]{"Adicionar fonte","Importar arquivo M3U / M3U8","Importar lista HTTPS","Importar lista extensa","Importar catálogo UltraCine","Capas e informações (TMDB)","Remover catálogo importado","Fontes a revisar"},new Runnable[]{this::addDialog,this::openFile,this::remoteDialog,this::largeDialog,this::bulkImportDialog,this::metadataSettings,this::removeBulkDialog,()->select("A revisar")});
         settingsGroup(body,dlg,"Perfis e segurança",new String[]{"Perfis e controle familiar","Exportar backup cifrado","Restaurar backup cifrado","Sincronizar aparelhos"},new Runnable[]{this::profileMenu,()->backupDialog(true),()->backupDialog(false),this::syncDialog});
         settingsGroup(body,dlg,"Reprodução",new String[]{"Modo de reprodução","Idiomas e legendas","Preferências do Player 2.0","Testes do aparelho"},new Runnable[]{this::playbackModeDialog,this::languageSettings,this::experienceSettings,this::qaDialog});
         dlg.show();
@@ -881,6 +990,7 @@ public class MainActivity extends Activity {
         if(!radio()){labels.add("Modo de reprodução");actions.add(this::playbackModeDialog);labels.add("Qualidade");actions.add(()->trackDialog(C.TRACK_TYPE_VIDEO,"Qualidade"));labels.add("Legendas");actions.add(()->trackDialog(C.TRACK_TYPE_TEXT,"Legendas"));labels.add("Formato da imagem");actions.add(this::visionDialog);}
         labels.add("Áudio");actions.add(()->trackDialog(C.TRACK_TYPE_AUDIO,"Áudio"));labels.add("Idiomas padrão");actions.add(this::languageSettings);labels.add("Preferências do Player 2.0");actions.add(this::experienceSettings);if(channelPlayback()){labels.add("Programação do canal");actions.add(()->new AlertDialog.Builder(this).setTitle(current==null?"Programação":current.name).setMessage(current==null?"Sem canal":guideSummary(current,System.currentTimeMillis())).setPositiveButton("Fechar",null).show());}
         if(vodEntry(current)||qaMode&&!radio()){labels.add("Velocidade");actions.add(this::speedDialog);}
+        if(introKey()!=null){labels.add("Configurar abertura da série");actions.add(this::introSettings);}
         new AlertDialog.Builder(this).setTitle("Ajustes do player").setItems(labels.toArray(new String[0]),(d,n)->{if(player!=null&&g==generation)actions.get(n).run();}).setNegativeButton("Fechar",null).show();
     }
     private void experienceSettings(){
@@ -1185,6 +1295,7 @@ public class MainActivity extends Activity {
                 TextView links=text(openWork.credit+"\n"+openWork.license+"\n"+openWork.licenseUrl+"\n"+openWork.source,14,TEXT,false);links.setPadding(px(20),px(12),px(20),px(12));android.text.util.Linkify.addLinks(links,android.text.util.Linkify.WEB_URLS);new AlertDialog.Builder(this).setTitle("Créditos • "+e.name).setView(links).setPositiveButton("Fechar",null).show();
             }));}
         renderArtwork(hero,ArtworkCore.entry(e));
+        if(openWork==null&&!store.hasArtwork(ArtworkCore.entry(e))){SeriesCore.Episode epMeta=SeriesCore.parse(e);appendMetadata(hero,new MetadataCore.Query(epMeta==null?e.name:epMeta.title,epMeta!=null));}
         SeriesCore.Episode ep=SeriesCore.parse(e);
         if(BulkCatalog.imported(e)&&bulkAvailable()&&SeriesCore.episodic(e.category)){
             add(hero,anchor(button("Todas as temporadas e episódios",()->showBulkForEntry(e)),"detail:all-episodes"));
@@ -1202,6 +1313,7 @@ public class MainActivity extends Activity {
         LibraryCore.Entry resume=series.resume();if(resume!=null)add(catalog,anchor(primaryButton(resume.position>0?"Continuar assistindo":"Assistir episódio disponível",()->{if(entries.contains(resume))choose(resume);}),"series:watch"));
         else catalog.addView(text("Selecione o episódio desejado.",14,MUTED,false));
         renderArtwork(catalog,ArtworkCore.series(series.key));
+        if(!store.hasArtwork(ArtworkCore.series(series.key)))appendMetadata(catalog,new MetadataCore.Query(series.title,true));
         if(series.seasons.size()>1){
             LinearLayout seasons=scrollingRow(catalog);
             Button all=anchor(button("Todas",()->{selectedSeason=0;visibleLimit=80;render();}),"season:0");all.setSelected(selectedSeason==0);add(seasons,all);
@@ -1616,16 +1728,19 @@ public class MainActivity extends Activity {
     }
     private FrameLayout bulkCard(BulkCatalog.Title title,boolean showCategory){
         String name=title.label()+(showCategory?"\n"+CatalogPresentation.category(title.category):"");
-        Button b=anchor(button(name,()->showBulkTitle(title)),"bulk:"+title.id);b.setGravity(Gravity.BOTTOM|Gravity.START);b.setTypeface(Typeface.DEFAULT,Typeface.BOLD);b.setPadding(px(10),px(8),px(10),px(10));b.setMaxLines(4);b.setEllipsize(TextUtils.TruncateAt.END);
+        Button b=anchor(button(name,()->showBulkPresentation(title)),"bulk:"+title.id);b.setGravity(Gravity.BOTTOM|Gravity.START);b.setTypeface(Typeface.DEFAULT,Typeface.BOLD);b.setPadding(px(10),px(8),px(10),px(10));b.setMaxLines(4);b.setEllipsize(TextUtils.TruncateAt.END);
         int split=name.indexOf('\n');if(split>=0){android.text.SpannableString label=new android.text.SpannableString(name);label.setSpan(new android.text.style.RelativeSizeSpan(.82f),split+1,name.length(),android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);label.setSpan(new android.text.style.ForegroundColorSpan(MUTED),split+1,name.length(),android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);b.setText(label);}
         StateListDrawable bg=new StateListDrawable();bg.addState(new int[]{android.R.attr.state_focused},bulkCardBackground(title.category,true));bg.addState(new int[]{android.R.attr.state_pressed},bulkCardBackground(title.category,true));bg.addState(new int[]{},bulkCardBackground(title.category,false));b.setBackground(bg);
         FrameLayout frame=new FrameLayout(this);frame.setBackground(bulkCardBackground(title.category,false));frame.setClipToOutline(true);
         ImageView picture=new ImageView(this);picture.setScaleType(ImageView.ScaleType.CENTER_CROP);picture.setAlpha(.9f);picture.setTag("bulk-art:"+title.id);picture.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         frame.addView(picture,new FrameLayout.LayoutParams(-1,-1));frame.addView(b,new FrameLayout.LayoutParams(-1,-1));
-        requestArtworkThumb(title.artworkId,320,picture,bitmap->{
+        ThumbSink poster=bitmap->{
             picture.setImageBitmap(bitmap);StateListDrawable shade=new StateListDrawable();
             shade.addState(new int[]{android.R.attr.state_focused},homeShade(true));shade.addState(new int[]{android.R.attr.state_pressed},homeShade(true));shade.addState(new int[]{},homeShade(false));b.setBackground(shade);
-        });return frame;
+        };
+        if(title.artworkId!=null&&store.hasArtwork(title.artworkId))requestArtworkThumb(title.artworkId,320,picture,poster);
+        else requestMetadata(picture,bulkMetadataQuery(title),r->{if(r.poster!=null)poster.accept(r.poster);},false);
+        return frame;
     }
     private void showBulkGroups(String category){
         final String p=profileState.active;final int rev=bulkRevision;
@@ -2006,7 +2121,7 @@ public class MainActivity extends Activity {
         // No live-list polling in the on-demand edition.
         if(foreground&&SystemClock.elapsedRealtime()-lastGuideTick>=30000){lastGuideTick=SystemClock.elapsedRealtime();refreshGuideLabels();}
         if(player!=null&&foreground){
-            remember(false);long now=SystemClock.elapsedRealtime(),pos=player.getCurrentPosition();
+            refreshIntro();remember(false);long now=SystemClock.elapsedRealtime(),pos=player.getCurrentPosition();
             int state=player.getPlaybackState();
             boolean eligible=state==Player.STATE_READY||state==Player.STATE_BUFFERING;
             boolean stalled=recoveryWatch.observe(now,pos,mayRetry(),eligible,player.isPlaying());
@@ -2150,5 +2265,5 @@ public class MainActivity extends Activity {
     boolean qaCinemaMode(){return fullscreen&&player!=null;}
 
     @Override public void onBackPressed(){if(vodLandscape||qaTvCinema||isTv&&fullscreen&&!qaMode&&vodEntry(current)){stop(true);return;}if(fullscreen){toggleFullscreen();return;}if(player!=null){stop(true);return;}if(selectedTitle!=null||selectedSeries!=null){backCatalog();return;}if(!OnDemandCore.HOME.equals(filter)){select(OnDemandCore.HOME);focusPrimary();return;}super.onBackPressed();}
-    @Override protected void onDestroy(){if(offeredCatalogImport!=null)offeredCatalogImport.dismiss();clearBackupPass();clearSync();handler.removeCallbacksAndMessages(null);stop(false);worker.shutdownNow();bulkWorker.shutdownNow();artworkWorker.shutdownNow();artworkThumbs.evictAll();artworkPending=null;super.onDestroy();}
+    @Override protected void onDestroy(){if(offeredCatalogImport!=null)offeredCatalogImport.dismiss();clearBackupPass();clearSync();handler.removeCallbacksAndMessages(null);stop(false);worker.shutdownNow();bulkWorker.shutdownNow();artworkWorker.shutdownNow();metadataWorker.shutdownNow();artworkThumbs.evictAll();artworkPending=null;super.onDestroy();}
 }
