@@ -1,50 +1,81 @@
 package br.com.ultratv.nativeapp;
 
 import java.text.Normalizer;
-import java.util.Locale;
+import java.util.*;
 import java.util.regex.*;
 import org.json.*;
 
-/** Strict matching. Ambiguous names deliberately retain their local placeholder. */
+/** Exact, bounded matching. Never choose an ambiguous work by popularity. */
 final class MetadataCore {
+    static final int MAX_PAGES=4;
     private static final Pattern YEAR=Pattern.compile("(?s)^(.*?)\\s*[(\\[]((?:19|20)\\d{2})[)\\]]\\s*$");
+    private static final String TAG="(?:L|DUB|DUBLADO|LEG|LEGENDADO|DUAL|DUAL AUDIO|HDR|HDR10|DV|HYBRID|LANÇAMENTO|CINEMA|4K|UHD|FHD|HD|SD|1080P|720P|2160P)";
     static final class Query {
         final String title,year;final boolean tv;
         Query(String name,boolean tv){
             String n=name==null?"":name.trim();
-            // Known presentation tags from supported playlist imports; preserve all other titles.
-            n=n.replaceAll("(?iu)(?:\\s*\\[(?:L|DUB|DUBLADO|LEG|HDR|DV|HYBRID|LANÇAMENTO|CINEMA)\\])+$","").trim();
-            if(n.contains("://")||n.contains("@")||n.contains("\\")||n.length()>240)n="";
+            // Only strip explicitly delimited, known presentation tags at the end.
+            n=n.replaceAll("(?iu)(?:\\s*(?:\\["+TAG+"\\]|\\("+TAG+"\\)))+$","").trim();
+            if(n.contains("://")||n.contains("@")||n.contains("\\")||n.contains("/")||n.length()>240||n.matches("(?s).*\\p{Cntrl}.*"))n="";
             Matcher m=YEAR.matcher(n);
             boolean found=m.matches();title=found?m.group(1).trim():n;year=found?m.group(2):"";this.tv=tv;
         }
         String key(){return (tv?"tv":"movie")+"|"+normal(title)+"|"+year;}
     }
     static String normal(String s){return Normalizer.normalize(s==null?"":s,Normalizer.Form.NFD).replaceAll("\\p{M}","").toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+"," ").trim();}
-    static JSONObject match(Query q,JSONObject response){
-        JSONArray rows=response.optJSONArray("results");if(rows==null||q.title.isEmpty())return null;
-        // A truncated result set may conceal another exact match.
-        if(response.optInt("total_pages",1)>1)return null;
+    static int pages(JSONObject response){return response==null?-1:response.optInt("total_pages",-1);}
+    static JSONObject match(Query q,JSONObject response){return match(q,Collections.singletonList(response));}
+    static JSONObject match(Query q,List<JSONObject> responses){
+        if(q==null||normal(q.title).isEmpty()||responses==null||responses.isEmpty())return null;
+        int count=pages(responses.get(0));
+        if(count<1||count>MAX_PAGES||responses.size()!=count)return null;
         JSONObject result=null;String wanted=normal(q.title);
-        for(int i=0;i<rows.length();i++){
-            JSONObject item=rows.optJSONObject(i);if(item==null||item.optBoolean("adult",false)||item.optInt("id",0)<=0)continue;
-            String title=item.optString(q.tv?"name":"title"),original=item.optString(q.tv?"original_name":"original_title");
-            String date=item.optString(q.tv?"first_air_date":"release_date");
-            if(!wanted.equals(normal(title))&&!wanted.equals(normal(original)))continue;
-            if(!q.year.isEmpty()&&!date.startsWith(q.year+"-"))continue;
-            if(result!=null&&result.optInt("id")!=item.optInt("id"))return null;
-            result=item;
+        for(int p=0;p<count;p++){
+            JSONObject page=responses.get(p);if(page==null||pages(page)!=count||page.optInt("page",p+1)!=p+1)return null;
+            JSONArray rows=page.optJSONArray("results");if(rows==null)return null;
+            for(int i=0;i<rows.length();i++){
+                JSONObject item=rows.optJSONObject(i);if(item==null||item.optBoolean("adult",false)||item.optInt("id",0)<=0)continue;
+                String title=item.optString(q.tv?"name":"title"),original=item.optString(q.tv?"original_name":"original_title");
+                String date=item.optString(q.tv?"first_air_date":"release_date");
+                if(!wanted.equals(normal(title))&&!wanted.equals(normal(original)))continue;
+                if(!q.year.isEmpty()&&!date.startsWith(q.year+"-"))continue;
+                if(result!=null&&result.optInt("id")!=item.optInt("id"))return null;
+                result=item;
+            }
         }
         return result;
     }
     static boolean posterPath(String path){return path!=null&&path.matches("/[A-Za-z0-9_-]{1,160}\\.(jpg|png|webp)");}
-    static String description(JSONObject o,boolean tv){
+    static boolean trailerKey(String key){return key!=null&&key.matches("[A-Za-z0-9_-]{11}");}
+    /** Prefer Brazilian Portuguese, then Portuguese and English. Only provider-marked official trailers. */
+    static String officialTrailer(JSONObject details){
+        JSONObject videos=details.optJSONObject("videos");JSONArray list=videos==null?null:videos.optJSONArray("results");
+        if(list==null)return "";String best="";int score=-1;
+        for(int i=0;i<list.length();i++){
+            JSONObject v=list.optJSONObject(i);if(v==null||!v.optBoolean("official",false)||!"YouTube".equals(v.optString("site"))||!"Trailer".equals(v.optString("type")))continue;
+            String key=v.optString("key");if(!trailerKey(key))continue;
+            String language=v.optString("iso_639_1"),region=v.optString("iso_3166_1");
+            int rank="pt".equals(language)?("BR".equals(region)?30:20):"en".equals(language)?10:0;
+            if(rank>score){score=rank;best=key;}
+        }
+        return best;
+    }
+    static String description(JSONObject o,boolean tv){return description(o,tv,null);}
+    static String description(JSONObject o,boolean tv,JSONObject fallback){
         StringBuilder s=new StringBuilder();
         String date=o.optString(tv?"first_air_date":"release_date");if(date.matches("\\d{4}-\\d{2}-\\d{2}"))s.append(date,0,4);
-        double rating=o.optDouble("vote_average",0);if(o.optInt("vote_count",0)>0&&rating>0&&rating<=10){if(s.length()>0)s.append(" · ");s.append(String.format(Locale.ROOT,"TMDB %.1f/10",rating));}
-        int runtime=o.optInt("runtime",0);if(runtime>0){if(s.length()>0)s.append(" · ");s.append(runtime).append(" min");}
-        JSONArray genres=o.optJSONArray("genres");if(genres!=null){StringBuilder g=new StringBuilder();for(int i=0;i<genres.length();i++){JSONObject x=genres.optJSONObject(i);if(x==null)continue;String name=x.optString("name").trim();if(name.isEmpty())continue;if(g.length()>0)g.append(", ");g.append(name);}if(g.length()>0){if(s.length()>0)s.append("\n");s.append(g);}}
-        String plot=o.optString("overview").trim();if(plot.length()>2200)plot=plot.substring(0,2200);if(!plot.isEmpty()){if(s.length()>0)s.append("\n\n");s.append(plot);}
+        double rating=o.optDouble("vote_average",0);if(o.optInt("vote_count",0)>0&&rating>0&&rating<=10)part(s,String.format(Locale.ROOT,"TMDB %.1f/10",rating));
+        int runtime=o.optInt("runtime",0);if(tv){JSONArray times=o.optJSONArray("episode_run_time");if(times!=null)runtime=times.optInt(0,0);}
+        if(runtime>0&&runtime<=1440)part(s,runtime+" min"+(tv?"/ep.":""));
+        if(tv){int seasons=o.optInt("number_of_seasons"),episodes=o.optInt("number_of_episodes");if(seasons>0)part(s,seasons+" temporadas");if(episodes>0)part(s,episodes+" episódios");}
+        JSONArray genres=o.optJSONArray("genres");if(genres!=null){StringBuilder g=new StringBuilder();for(int i=0;i<Math.min(10,genres.length());i++){JSONObject x=genres.optJSONObject(i);if(x!=null&&!x.optString("name").trim().isEmpty()){if(g.length()>0)g.append(", ");g.append(x.optString("name").trim());}}if(g.length()>0)line(s,g.toString());}
+        JSONObject credits=o.optJSONObject("credits");JSONArray cast=credits==null?null:credits.optJSONArray("cast");
+        if(cast!=null){StringBuilder actors=new StringBuilder();for(int i=0;i<Math.min(5,cast.length());i++){JSONObject x=cast.optJSONObject(i);if(x!=null&&!x.optString("name").trim().isEmpty()){if(actors.length()>0)actors.append(", ");actors.append(x.optString("name").trim());}}if(actors.length()>0)line(s,"Elenco: "+actors);}
+        String plot=o.optString("overview").trim();boolean english=false;
+        if(plot.isEmpty()&&fallback!=null){plot=fallback.optString("overview").trim();english=!plot.isEmpty();}
+        if(plot.length()>2200)plot=plot.substring(0,2200);if(!plot.isEmpty())line(s,(english?"Sinopse em inglês: ":"")+plot);
         return s.length()==0?"Informações ainda indisponíveis no TMDB.":s.toString();
     }
+    private static void part(StringBuilder s,String value){if(s.length()>0)s.append(" · ");s.append(value);}
+    private static void line(StringBuilder s,String value){if(s.length()>0)s.append("\n\n");s.append(value);}
 }

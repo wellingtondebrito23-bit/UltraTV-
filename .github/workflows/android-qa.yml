@@ -101,7 +101,7 @@ jobs:
           fi
       - uses: actions/upload-artifact@v4
         with:
-          name: UltraCine-1.00-RC7-qa-debug
+          name: UltraCine-1.00-RC8-qa-debug
           path: |
             app/build/outputs/apk/debug/app-debug.apk
             app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
@@ -119,7 +119,7 @@ jobs:
           (cd build/signing-helper && sha256sum apksig.jar PrivateApkSigner.class > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
-          name: UltraCine-RC7-Local-Signing-Helper
+          name: UltraCine-RC8-Local-Signing-Helper
           path: build/signing-helper/
           retention-days: 7
           if-no-files-found: error
@@ -133,7 +133,7 @@ jobs:
           rm -f app/src/main/assets/ultracine-private/catalog.ucatalog
       - uses: actions/upload-artifact@v4
         with:
-          name: UltraCine-RC7-Synthetic-Bundled-QA
+          name: UltraCine-RC8-Synthetic-Bundled-QA
           path: build/bundled-qa/synthetic-bundled.apk
           retention-days: 7
           if-no-files-found: error
@@ -148,11 +148,11 @@ jobs:
           packages: platform-tools
       - uses: actions/download-artifact@v4
         with:
-          name: UltraCine-1.00-RC7-qa-debug
+          name: UltraCine-1.00-RC8-qa-debug
           path: build/mobile-fixture
       - uses: actions/download-artifact@v4
         with:
-          name: UltraCine-RC7-Synthetic-Bundled-QA
+          name: UltraCine-RC8-Synthetic-Bundled-QA
           path: build/bundled-qa
       - name: Arquivo de referência RC2 (migração não destrutiva)
         uses: actions/download-artifact@v4
@@ -180,7 +180,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: UltraCine-1.00-RC7-Capturas-Android
+          name: UltraCine-1.00-RC8-Capturas-Android
           path: build/mobile-preview/*.png
           if-no-files-found: ignore
           retention-days: 7
@@ -188,7 +188,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: UltraCine-1.00-RC7-Android-QA-report
+          name: UltraCine-1.00-RC8-Android-QA-report
           path: build/mobile-report/
           if-no-files-found: ignore
           retention-days: 7
@@ -203,11 +203,11 @@ jobs:
           packages: platform-tools
       - uses: actions/download-artifact@v4
         with:
-          name: UltraCine-1.00-RC7-qa-debug
+          name: UltraCine-1.00-RC8-qa-debug
           path: build/tv-fixture
       - uses: actions/download-artifact@v4
         with:
-          name: UltraCine-RC7-Synthetic-Bundled-QA
+          name: UltraCine-RC8-Synthetic-Bundled-QA
           path: build/bundled-qa
       - name: Arquivo de referência RC2 (migração não destrutiva)
         uses: actions/download-artifact@v4
@@ -236,7 +236,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: UltraCine-1.00-RC7-Android-TV-report
+          name: UltraCine-1.00-RC8-Android-TV-report
           path: build/tv-report/
           if-no-files-found: ignore
           retention-days: 7

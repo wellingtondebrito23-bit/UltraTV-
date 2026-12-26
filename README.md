@@ -236,3 +236,11 @@ Não há APK para Tizen (Samsung), webOS (LG) ou iOS. Não há catálogo ilimita
 
 ## 1.00 RC6 — edição privada opcional, sem dados no repositório
 - Um APK privado pode conter o asset ultracine-private/catalog.ucatalog, carregado uma vez no perfil titular, localmente e sem consultar as transmissões. Sem esse asset, a versão pública mantém importação manual. Não se substitui catálogo já existente nem se reinstala um catálogo apagado voluntariamente após a primeira importação. O arquivo real nunca entra na branch ou no CI; os testes usam apenas uma base sintética.
+
+
+## 1.00 RC8 — cobertura de metadados, abertura e prévias
+- Consulta TMDB exata e limitada a quatro páginas completas, sem adivinhar títulos ambíguos. Reconhece mais etiquetas de qualidade, recupera sinopse/capa em inglês quando necessário, mostra elenco, duração e temporadas, preserva metadados locais e usa cache anterior identificado durante falhas de rede. Nenhum token, URL de fonte ou catálogo privado integra a CI.
+- Consulta apenas cartões visíveis; cancela tarefas de cartões desmontados. Trailer oficial do TMDB é aberto por ação explícita no aplicativo/navegador do provedor; não há download, captura ou extração de vídeo.
+- Prévia local por título: escolha MP4/WebM/MKV próprio/autorizado com seletor Android. Reprodução automática no detalhe quando visível, sem áudio, no máximo 20 s; interrompe ao sair ou começar a reprodução principal. Preferência desativável por perfil. A prévia não tem acesso a URLs de outros arquivos ou rede e não entra em backup/sync.
+- Botão Pular abertura sobre o vídeo, mesmo sem os controles. Pulo automático é opcional por série, só após confirmação do intervalo e no início dele, uma vez durante a sessão de reprodução; não há reconhecimento automático da abertura. O APK QA106 é separado da RC7 QA105.
+- Testes adicionais de matching com múltiplas páginas, trailers sintéticos, limites de pulo automático, reprodução de prévia local sintética sem áudio e regressão Android/TV. Não significam validação do provedor real ou catálogo privado.

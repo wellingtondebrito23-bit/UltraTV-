@@ -58,6 +58,69 @@ public class PlaybackTest {
         }finally{metadata.disable(profile);metadata.clear(profile);metadata.close();}
     }
 
+    @Test public void rc8MetadataCoverageAndAutoOpeningRules() throws Exception {
+        org.json.JSONObject exact=new org.json.JSONObject().put("id",201).put("title","QA Aurora").put("release_date","2021-01-01");
+        org.json.JSONObject other=new org.json.JSONObject().put("id",202).put("title","Outra obra").put("release_date","2021-01-01");
+        org.json.JSONObject page1=new org.json.JSONObject().put("page",1).put("total_pages",2).put("results",new org.json.JSONArray().put(other));
+        org.json.JSONObject page2=new org.json.JSONObject().put("page",2).put("total_pages",2).put("results",new org.json.JSONArray().put(exact));
+        MetadataCore.Query q=new MetadataCore.Query("QA Aurora (2021) [4K] (DUBLADO)",false);
+        assertEquals("QA Aurora",q.title);assertEquals("2021",q.year);
+        assertNull(MetadataCore.match(q,page1));
+        assertEquals(201,MetadataCore.match(q,java.util.Arrays.asList(page1,page2)).getInt("id"));
+        assertNull(MetadataCore.match(q,java.util.Arrays.asList(page2,page1)));
+        org.json.JSONObject duplicate=new org.json.JSONObject().put("id",203).put("title","QA Aurora").put("release_date","2021-01-01");
+        page1.getJSONArray("results").put(duplicate);assertNull(MetadataCore.match(q,java.util.Arrays.asList(page1,page2)));
+        assertTrue(new MetadataCore.Query("https://example.test/private",false).title.isEmpty());
+        org.json.JSONObject en=new org.json.JSONObject().put("key","abcdefghijk").put("official",true).put("site","YouTube").put("type","Trailer").put("iso_639_1","en");
+        org.json.JSONObject br=new org.json.JSONObject().put("key","xyzABCDEFGH").put("official",true).put("site","YouTube").put("type","Trailer").put("iso_639_1","pt").put("iso_3166_1","BR");
+        org.json.JSONObject unofficial=new org.json.JSONObject().put("key","zzzzzzzzzzz").put("official",false).put("site","YouTube").put("type","Trailer").put("iso_639_1","pt");
+        org.json.JSONObject detail=new org.json.JSONObject().put("videos",new org.json.JSONObject().put("results",new org.json.JSONArray().put(unofficial).put(en).put(br)));
+        assertEquals("xyzABCDEFGH",MetadataCore.officialTrailer(detail));assertFalse(MetadataCore.trailerKey("https://evil.test"));
+        assertTrue(MetadataCore.description(exact,false,new org.json.JSONObject().put("overview","Synthetic plot")).contains("Sinopse em inglês"));
+        assertEquals(12000L,IntroCore.autoTarget(6000,180000,true,5,12,true,true,false));
+        assertEquals(-1L,IntroCore.autoTarget(10000,180000,true,5,12,true,true,false));
+        assertEquals(-1L,IntroCore.autoTarget(6000,180000,true,5,12,true,false,false));
+        assertEquals(-1L,IntroCore.autoTarget(6000,180000,true,5,12,true,true,true));
+        assertEquals(-1L,IntroCore.autoTarget(6000,180000,true,5,12,false,true,false));
+        android.net.Uri local=android.net.Uri.parse("content://qa/clip.mp4");
+        assertTrue(LocalPreview.allowed(local,"video/mp4"));assertFalse(LocalPreview.allowed(local,"application/x-mpegURL"));
+        assertFalse(LocalPreview.allowed(android.net.Uri.parse("https://example.test/clip.mp4"),"video/mp4"));
+        assertFalse(LocalPreview.permittedData(local,android.net.Uri.parse("content://qa/other.mp4")));
+        assertTrue(LocalPreview.permittedData(local,local));assertEquals(20000L,LocalPreview.MAX_MS);
+    }
+
+    @Test public void rc8LocalPreviewDecodesMutedSyntheticVideo() throws Exception {
+        org.junit.Assume.assumeTrue(android.os.Build.VERSION.SDK_INT>=29);
+        android.content.Context ctx=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getTargetContext();
+        android.content.ContentResolver resolver=ctx.getContentResolver();
+        android.content.ContentValues values=new android.content.ContentValues();
+        values.put(android.provider.MediaStore.Video.Media.DISPLAY_NAME,"UltraCine-preview-qa-"+System.nanoTime()+".mp4");
+        values.put(android.provider.MediaStore.Video.Media.MIME_TYPE,"video/mp4");
+        values.put(android.provider.MediaStore.Video.Media.IS_PENDING,1);
+        android.net.Uri uri=resolver.insert(android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI,values);assertNotNull(uri);
+        final LocalPreview[] local={null};
+        try{
+            try(java.io.InputStream in=ctx.getAssets().open("media/qa.mp4");java.io.OutputStream out=resolver.openOutputStream(uri)){
+                assertNotNull(out);byte[] buffer=new byte[8192];int n;while((n=in.read(buffer))!=-1)out.write(buffer,0,n);
+            }
+            android.content.ContentValues ready=new android.content.ContentValues();ready.put(android.provider.MediaStore.Video.Media.IS_PENDING,0);resolver.update(uri,ready,null,null);
+            try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+                try{
+                    scenario.onActivity(a->{
+                        android.widget.LinearLayout host=new android.widget.LinearLayout(a);host.setOrientation(android.widget.LinearLayout.VERTICAL);
+                        android.widget.TextView status=new android.widget.TextView(a);host.addView(status);
+                        a.addContentView(host,new android.view.ViewGroup.LayoutParams(-1,250));
+                        local[0]=new LocalPreview(a);host.postDelayed(()->local[0].play(host,uri,180,status),200);
+                    });
+                    java.util.concurrent.atomic.AtomicBoolean decoded=new java.util.concurrent.atomic.AtomicBoolean(false);
+                    long end=SystemClock.elapsedRealtime()+12000;
+                    while(SystemClock.elapsedRealtime()<end&&!decoded.get()){scenario.onActivity(a->decoded.set(local[0]!=null&&local[0].qaHasMutedFrame()));if(!decoded.get())SystemClock.sleep(100);}
+                    assertTrue("Prévia deve decodificar quadro local sem faixa de áudio",decoded.get());
+                }finally{scenario.onActivity(a->{if(local[0]!=null)local[0].stop();});}
+            }
+        }finally{resolver.delete(uri,null,null);}
+    }
+
     @Test public void navigation(){
         try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
             scenario.onActivity(a->{
@@ -827,8 +890,13 @@ public class PlaybackTest {
                 AtomicBoolean ready=new AtomicBoolean(false);long end=SystemClock.elapsedRealtime()+6000;
                 while(SystemClock.elapsedRealtime()<end&&!ready.get()){scenario.onActivity(a->{android.widget.Button next=button(a.getWindow().getDecorView(),"Próximo episódio");ready.set(next!=null&&next.getVisibility()==android.view.View.VISIBLE);});if(!ready.get())SystemClock.sleep(100);}
                 assertTrue("Próximo indexado não ficou disponível",ready.get());assertEquals("Não deve pré-carregar outras fontes importadas",1,store.read().stream().filter(BulkCatalog::imported).count());
+                ctx.getSharedPreferences("intro_intervals_v1",android.content.Context.MODE_PRIVATE).edit().putBoolean(intro+".auto",true).commit();
                 scenario.onActivity(a->button(a.getWindow().getDecorView(),"Próximo episódio").performClick());
                 assertFalse("A próxima fonte HTTP não pode abrir sem autorização",clip.paths.contains("/e08.mp4"));clickActiveDialog("Reproduzir HTTP");awaitLocalFrame(scenario);
+                AtomicBoolean autoSkipped=new AtomicBoolean(false);long autoDeadline=SystemClock.elapsedRealtime()+5000;
+                while(SystemClock.elapsedRealtime()<autoDeadline&&!autoSkipped.get()){scenario.onActivity(a->autoSkipped.set(a.qaIntroAutoExecuted()&&a.qaPosition()>=2900));if(!autoSkipped.get())SystemClock.sleep(100);}
+                assertTrue("Abertura configurada deve ser pulada automaticamente",autoSkipped.get());
+                ctx.getSharedPreferences("intro_intervals_v1",android.content.Context.MODE_PRIVATE).edit().remove(intro+".auto").commit();
                 assertTrue(clip.paths.contains("/e08.mp4"));java.util.List<LibraryCore.Entry> saved=store.read();assertEquals(2,saved.stream().filter(BulkCatalog::imported).count());assertTrue(saved.stream().anyMatch(e->e.url.equals(seventh.url)&&e.favorite));
             }
         }finally{BulkCatalog.remove(ctx,profile);store.write(before);tmp.delete();}
