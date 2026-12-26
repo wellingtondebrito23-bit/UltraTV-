@@ -22,7 +22,10 @@ final class TitleMetadata extends SQLiteOpenHelper {
     private static final int LIMIT=1536,MAX_POSTER=120000;
     private static final long DAY=86400000L;
     private final Context context;
-    private long blockedUntil,lastRequest;
+    private long blockedUntil,authBlockedUntil,lastRequest;
+    private static final class ProviderFailure extends IOException {
+        final MetadataHealth.State state;ProviderFailure(MetadataHealth.State state){super(state.name());this.state=state;}
+    }
     interface Ticket{boolean active();}
     static final class Result {
         final String description;final Bitmap poster;final String trailer;final boolean stale;
@@ -35,7 +38,7 @@ final class TitleMetadata extends SQLiteOpenHelper {
         boolean fresh(long now){long age=now-stamp;return age>=0&&age<(matched?(poster==null?DAY:7*DAY):DAY/12);}
         Result result(boolean stale){return matched?new Result(info,poster==null?null:BitmapFactory.decodeByteArray(poster,0,poster.length),trailer,stale):null;}
     }
-    TitleMetadata(Context c){super(c.getApplicationContext(),"title_metadata_v1.db",null,2);context=c.getApplicationContext();}
+    TitleMetadata(Context c){super(c.getApplicationContext(),"title_metadata_v1.db",null,3);context=c.getApplicationContext();}
     private android.content.SharedPreferences prefs(){return context.getSharedPreferences("tmdb_private_v1",Context.MODE_PRIVATE);}
     boolean enabled(String profile){return prefs().contains(profile);}
     private static SecretKey key() throws Exception{
@@ -44,11 +47,52 @@ final class TitleMetadata extends SQLiteOpenHelper {
         return (SecretKey)ks.getKey(KEY,null);
     }
     void enable(String profile,String token) throws Exception{
-        if(!token.matches("[A-Za-z0-9._-]{30,600}"))throw new IllegalArgumentException("Token inválido");
+        token=MetadataHealth.normalizeToken(token);if(token==null)throw new IllegalArgumentException("Token inválido");
         Cipher c=Cipher.getInstance("AES/GCM/NoPadding");c.init(Cipher.ENCRYPT_MODE,key());c.updateAAD(profile.getBytes(StandardCharsets.UTF_8));
         String encoded=Base64.encodeToString(c.getIV(),Base64.NO_WRAP)+":"+Base64.encodeToString(c.doFinal(token.getBytes(StandardCharsets.UTF_8)),Base64.NO_WRAP);
         if(!prefs().edit().putString(profile,encoded).commit())throw new IOException("Falha ao salvar");
-        blockedUntil=0;
+        authBlockedUntil=0;
+    }
+    /** Verification sends only the candidate credential to TMDB configuration, no title or source. */
+    private MetadataHealth.State verifyToken(String candidate){
+        if(candidate==null)return MetadataHealth.State.INVALID_FORMAT;
+        try{
+            JSONObject config=json("https://api.themoviedb.org/3/configuration",candidate);
+            return MetadataHealth.configurationValid(config)?MetadataHealth.State.VERIFIED:MetadataHealth.State.SERVICE;
+        }catch(ProviderFailure e){return e.state;}
+        catch(java.net.UnknownHostException|java.net.SocketTimeoutException|java.net.ConnectException e){return MetadataHealth.State.OFFLINE;}
+        catch(javax.net.ssl.SSLException e){return MetadataHealth.State.OFFLINE;}
+        catch(IOException e){return MetadataHealth.State.OFFLINE;}
+        catch(Exception e){return MetadataHealth.State.SERVICE;}
+    }
+    interface Verifier{MetadataHealth.State verify(String credential);}
+    MetadataHealth.State verifyAndEnable(String profile,String candidate,Ticket ticket){
+        return verifyAndEnable(profile,candidate,ticket,this::verifyToken);
+    }
+    MetadataHealth.State verifyAndEnable(String profile,String candidate,Ticket ticket,Verifier verifier){
+        String normalized=MetadataHealth.normalizeToken(candidate);
+        if(!ticket.active())return MetadataHealth.State.CANCELLED;
+        if(normalized==null)return MetadataHealth.State.INVALID_FORMAT;
+        MetadataHealth.State state=verifier.verify(normalized);
+        if(!ticket.active())return MetadataHealth.State.CANCELLED;
+        if(state!=MetadataHealth.State.VERIFIED)return state;
+        try{enable(profile,normalized);return MetadataHealth.State.VERIFIED;}
+        catch(Exception e){return MetadataHealth.State.STORAGE;}
+    }
+    MetadataHealth.State checkSaved(String profile){
+        if(!enabled(profile))return MetadataHealth.State.INACTIVE;
+        try{
+            MetadataHealth.State checked=verifyToken(token(profile));
+            if(checked==MetadataHealth.State.VERIFIED)authBlockedUntil=0;
+            return checked;
+        }catch(Exception e){return MetadataHealth.State.STORAGE;}
+    }
+    MetadataHealth.Coverage coverage(String profile){
+        // This is the bounded, local cache, NOT total catalog coverage.
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT COUNT(*),COALESCE(SUM(CASE WHEN matched=1 THEN 1 ELSE 0 END),0),COALESCE(SUM(CASE WHEN matched=1 AND poster IS NOT NULL THEN 1 ELSE 0 END),0),COALESCE(SUM(CASE WHEN matched=0 THEN 1 ELSE 0 END),0) FROM metadata WHERE profile=?",new String[]{profile})){
+            if(!c.moveToFirst())return new MetadataHealth.Coverage(0,0,0,0);
+            return new MetadataHealth.Coverage(c.getLong(0),c.getLong(1),c.getLong(2),c.getLong(3));
+        }
     }
     void disable(String profile){prefs().edit().remove(profile).apply();}
     private String token(String profile)throws Exception{
@@ -56,10 +100,52 @@ final class TitleMetadata extends SQLiteOpenHelper {
         Cipher c=Cipher.getInstance("AES/GCM/NoPadding");c.init(Cipher.DECRYPT_MODE,key(),new GCMParameterSpec(128,Base64.decode(parts[0],Base64.NO_WRAP)));c.updateAAD(profile.getBytes(StandardCharsets.UTF_8));
         return new String(c.doFinal(Base64.decode(parts[1],Base64.NO_WRAP)),StandardCharsets.UTF_8);
     }
-    @Override public void onCreate(SQLiteDatabase db){db.execSQL("CREATE TABLE metadata(k TEXT PRIMARY KEY, profile TEXT NOT NULL, stamp INTEGER NOT NULL, info TEXT NOT NULL, poster BLOB, matched INTEGER NOT NULL,trailer TEXT NOT NULL DEFAULT '')");}
-    @Override public void onUpgrade(SQLiteDatabase db,int a,int b){if(a<2){db.execSQL("ALTER TABLE metadata ADD COLUMN trailer TEXT NOT NULL DEFAULT ''");db.execSQL("UPDATE metadata SET stamp=0");}}
-    void clear(String profile){getWritableDatabase().delete("metadata","profile=?",new String[]{profile});}
-    private String cacheKey(String profile,MetadataCore.Query q){return profile+"|"+q.key();}
+    private void createLinks(SQLiteDatabase db){db.execSQL("CREATE TABLE IF NOT EXISTS manual_link(k TEXT PRIMARY KEY,profile TEXT NOT NULL,provider_id INTEGER NOT NULL)");}
+    @Override public void onCreate(SQLiteDatabase db){db.execSQL("CREATE TABLE metadata(k TEXT PRIMARY KEY, profile TEXT NOT NULL, stamp INTEGER NOT NULL, info TEXT NOT NULL, poster BLOB, matched INTEGER NOT NULL,trailer TEXT NOT NULL DEFAULT '')");createLinks(db);}
+    @Override public void onUpgrade(SQLiteDatabase db,int a,int b){if(a<2){db.execSQL("ALTER TABLE metadata ADD COLUMN trailer TEXT NOT NULL DEFAULT ''");db.execSQL("UPDATE metadata SET stamp=0");}if(a<3)createLinks(db);}
+    void clear(String profile){
+        SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
+        try{db.delete("metadata","profile=?",new String[]{profile});db.delete("manual_link","profile=?",new String[]{profile});db.setTransactionSuccessful();}finally{db.endTransaction();}
+    }
+    static final class ManualChoice{
+        final int id;final String label,profile,key,session;
+        private ManualChoice(int id,String label,String profile,String key,String session){this.id=id;this.label=label;this.profile=profile;this.key=key;this.session=session;}
+    }
+    interface ManualProbe{JSONObject fetch(String url,String token)throws Exception;}
+    ManualChoice probeManual(String profile,MetadataCore.Query q,int id,Ticket ticket)throws Exception{
+        return probeManual(profile,q,id,ticket,this::json);
+    }
+    ManualChoice probeManual(String profile,MetadataCore.Query q,int id,Ticket ticket,ManualProbe probe)throws Exception{
+        String session=prefs().getString(profile,"");
+        if(session.isEmpty()||!q.canLink()||id<=0||!ticket.active())return null;
+        String bearer=token(profile);if(bearer==null)return null;
+        // Explicit user-selected ID only; do not send the private title.
+        JSONObject detail=probe.fetch("https://api.themoviedb.org/3/"+(q.tv?"tv":"movie")+"/"+id+"?language=pt-BR",bearer);
+        String label=MetadataHealth.confirmationLabel(detail,q.tv,id);
+        if(label==null||!ticket.active()||!session.equals(prefs().getString(profile,"")))return null;
+        return new ManualChoice(id,label,profile,cacheKey(profile,q),session);
+    }
+    boolean saveManual(ManualChoice choice,Ticket ticket){
+        if(choice==null||!ticket.active()||!choice.session.equals(prefs().getString(choice.profile,"")))return false;
+        SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
+        try{
+            long count=android.database.DatabaseUtils.longForQuery(db,"SELECT COUNT(*) FROM manual_link WHERE profile=? AND k<>?",new String[]{choice.profile,choice.key});
+            if(count>=4096)return false;
+            ContentValues row=new ContentValues();row.put("k",choice.key);row.put("profile",choice.profile);row.put("provider_id",choice.id);
+            if(db.insertWithOnConflict("manual_link",null,row,SQLiteDatabase.CONFLICT_REPLACE)==-1)return false;
+            db.delete("metadata","k=? AND profile=?",new String[]{choice.key,choice.profile});
+            db.setTransactionSuccessful();return true;
+        }finally{db.endTransaction();}
+    }
+    void removeManual(String profile,MetadataCore.Query q){
+        SQLiteDatabase db=getWritableDatabase();String[] args={cacheKey(profile,q),profile};db.beginTransaction();
+        try{db.delete("manual_link","k=? AND profile=?",args);db.delete("metadata","k=? AND profile=?",args);db.setTransactionSuccessful();}finally{db.endTransaction();}
+    }
+    int linkedId(String profile,MetadataCore.Query q){return manualId(getReadableDatabase(),cacheKey(profile,q),profile);}
+    private int manualId(SQLiteDatabase db,String key,String profile){
+        try(Cursor c=db.rawQuery("SELECT provider_id FROM manual_link WHERE k=? AND profile=?",new String[]{key,profile})){return c.moveToFirst()?c.getInt(0):-1;}
+    }
+    private String cacheKey(String profile,MetadataCore.Query q){return profile+"|"+q.metadataKey();}
     Result lookup(String profile,MetadataCore.Query query)throws Exception{return lookup(profile,query,()->true);}
     Result lookup(String profile,MetadataCore.Query query,Ticket ticket)throws Exception{
         String session=prefs().getString(profile,"");
@@ -72,28 +158,32 @@ final class TitleMetadata extends SQLiteOpenHelper {
         }
         if(!valid.active())return null;
         if(old!=null&&old.fresh(now))return old.result(false);
-        if(SystemClock.elapsedRealtime()<blockedUntil)return old==null?null:old.result(true);
+        if(SystemClock.elapsedRealtime()<Math.max(blockedUntil,authBlockedUntil))return old==null?null:old.result(true);
         try{
             String token=token(profile);if(token==null||!valid.active())return null;
             String type=query.tv?"tv":"movie";
-            String url="https://api.themoviedb.org/3/search/"+type+"?language=pt-BR&include_adult=false&query="+URLEncoder.encode(query.title,"UTF-8");
-            if(!query.year.isEmpty())url+="&"+(query.tv?"first_air_date_year":"year")+"="+query.year;
-            JSONObject first=json(url+"&page=1",token);int pages=MetadataCore.pages(first);
-            if(!valid.active())return null;
-            List<JSONObject> results=new ArrayList<>();results.add(first);
-            if(pages>0&&pages<=MetadataCore.MAX_PAGES)for(int page=2;page<=pages;page++){
-                if(!valid.active())return null;results.add(json(url+"&page="+page,token));
+            int selected=manualId(db,k,profile);
+            if(selected<=0){
+                String url="https://api.themoviedb.org/3/search/"+type+"?language=pt-BR&include_adult=false&query="+URLEncoder.encode(query.title,"UTF-8");
+                if(!query.year.isEmpty())url+="&"+(query.tv?"first_air_date_year":"year")+"="+query.year;
+                JSONObject first=json(url+"&page=1",token);int pages=MetadataCore.pages(first);
+                if(!valid.active())return null;
+                List<JSONObject> results=new ArrayList<>();results.add(first);
+                if(pages>0&&pages<=MetadataCore.MAX_PAGES)for(int page=2;page<=pages;page++){
+                    if(!valid.active())return null;results.add(json(url+"&page="+page,token));
+                }
+                if(!valid.active())return null;
+                JSONObject match=MetadataCore.match(query,results);
+                if(match==null){write(db,profile,k,now,"",null,false,"");return null;}
+                selected=match.getInt("id");
             }
-            if(!valid.active())return null;
-            JSONObject match=MetadataCore.match(query,results);
-            if(match==null){write(db,profile,k,now,"",null,false,"");return null;}
-            String detailUrl="https://api.themoviedb.org/3/"+type+"/"+match.getInt("id")+"?append_to_response=videos,credits&language=";
+            String detailUrl="https://api.themoviedb.org/3/"+type+"/"+selected+"?append_to_response=videos,credits&language=";
             JSONObject details=json(detailUrl+"pt-BR",token);
-            if(details.optInt("id")!=match.getInt("id")||details.optBoolean("adult",false))throw new IOException("Metadado inválido");
+            if(details.optInt("id")!=selected||details.optBoolean("adult",false))throw new IOException("Metadado inválido");
             String path=details.optString("poster_path"),trailer=MetadataCore.officialTrailer(details);JSONObject fallback=null;byte[] poster=null;
             // Keep pt-BR first; request a single English fallback only when useful.
             if(valid.active()&&(details.optString("overview").trim().isEmpty()||!MetadataCore.posterPath(path)||trailer.isEmpty())){
-                try{JSONObject en=json(detailUrl+"en-US",token);if(en.optInt("id")==match.getInt("id")&&!en.optBoolean("adult",false)){
+                try{JSONObject en=json(detailUrl+"en-US",token);if(en.optInt("id")==selected&&!en.optBoolean("adult",false)){
                     fallback=en;if(!MetadataCore.posterPath(path))path=en.optString("poster_path");if(trailer.isEmpty())trailer=MetadataCore.officialTrailer(en);
                 }}catch(Exception ignored){}
             }
@@ -115,6 +205,7 @@ final class TitleMetadata extends SQLiteOpenHelper {
             return new Result(info,poster==null?null:BitmapFactory.decodeByteArray(poster,0,poster.length),trailer,false);
         }catch(Exception unavailable){
             if(!valid.active())return null;
+            if(unavailable instanceof ProviderFailure&&((ProviderFailure)unavailable).state==MetadataHealth.State.UNAUTHORIZED)authBlockedUntil=SystemClock.elapsedRealtime()+60000;
             if(old!=null&&old.matched)return old.result(true);
             throw unavailable;
         }
@@ -129,12 +220,13 @@ final class TitleMetadata extends SQLiteOpenHelper {
         // Only the provider's pinned HTTPS origins can receive requests. Never follow redirects.
         URL url=new URL(address);
         if(!"https".equals(url.getProtocol())||!(token==null?"image.tmdb.org".equals(url.getHost()):"api.themoviedb.org".equals(url.getHost())))throw new IOException("Origem inválida");
-        if(SystemClock.elapsedRealtime()<blockedUntil)throw new IOException("Limite temporário");
+        if(SystemClock.elapsedRealtime()<blockedUntil)throw new ProviderFailure(MetadataHealth.State.RATE_LIMITED);
         long wait=350-(SystemClock.elapsedRealtime()-lastRequest);if(wait>0)SystemClock.sleep(wait);lastRequest=SystemClock.elapsedRealtime();
         HttpURLConnection c=(HttpURLConnection)url.openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(5000);c.setReadTimeout(6000);
         if(token!=null){c.setRequestProperty("Authorization","Bearer "+token);c.setRequestProperty("Accept","application/json");}
-        try{int status=c.getResponseCode();if(status==429){long seconds=60;try{seconds=Math.max(60,Math.min(300,Long.parseLong(c.getHeaderField("Retry-After"))));}catch(Exception ignored){}blockedUntil=SystemClock.elapsedRealtime()+seconds*1000;throw new IOException("Limite temporário");}
-            if(status==401||status==403){blockedUntil=SystemClock.elapsedRealtime()+60000;throw new IOException("Autorização indisponível");}if(status!=200)throw new IOException("Resposta indisponível");
+        try{int status=c.getResponseCode();MetadataHealth.State health=MetadataHealth.http(status);
+            if(health==MetadataHealth.State.RATE_LIMITED)blockedUntil=SystemClock.elapsedRealtime()+MetadataHealth.retryMillis(c.getHeaderField("Retry-After"));
+            if(health!=MetadataHealth.State.VERIFIED)throw new ProviderFailure(health);
             try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] buffer=new byte[8192];int n;while((n=in.read(buffer))!=-1){if(out.size()+n>limit)throw new IOException("Resposta grande");out.write(buffer,0,n);}return out.toByteArray();}
         }finally{c.disconnect();}
     }

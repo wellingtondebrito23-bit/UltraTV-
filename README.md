@@ -244,3 +244,13 @@ Não há APK para Tizen (Samsung), webOS (LG) ou iOS. Não há catálogo ilimita
 - Prévia local por título: escolha MP4/WebM/MKV próprio/autorizado com seletor Android. Reprodução automática no detalhe quando visível, sem áudio, no máximo 20 s; interrompe ao sair ou começar a reprodução principal. Preferência desativável por perfil. A prévia não tem acesso a URLs de outros arquivos ou rede e não entra em backup/sync.
 - Botão Pular abertura sobre o vídeo, mesmo sem os controles. Pulo automático é opcional por série, só após confirmação do intervalo e no início dele, uma vez durante a sessão de reprodução; não há reconhecimento automático da abertura. O APK QA106 é separado da RC7 QA105.
 - Testes adicionais de matching com múltiplas páginas, trailers sintéticos, limites de pulo automático, reprodução de prévia local sintética sem áudio e regressão Android/TV. Não significam validação do provedor real ou catálogo privado.
+
+
+## UltraCine 1.00 RC9 — validação de metadados e associação precisa
+
+- A ativação do TMDB verifica a credencial em `GET /3/configuration` (HTTPS, Bearer, sem título/fonte) antes de cifrá-la. Um token inválido ou serviço indisponível não substitui a credencial anterior. O teste da conexão salva não revela a chave.
+- As configurações distinguem o catálogo importado das contagens **do cache local**: registros consultados, identificados, com capa, identificados sem capa e sem correspondência. A cobertura real de todo o acervo não é inferida.
+- Nos detalhes, a associação manual por ID TMDB mostra o título/ano retornado e exige confirmação. Usa a identidade local do item para não misturar homônimos, mantém o tipo filme/série e rejeita conteúdo adulto. Remove/atualiza apenas os dados de apresentação; nenhuma fonte é modificada.
+- As séries importadas também apresentam detalhes antes das temporadas mesmo sem token; as prévias locais continuam opcionais e somente de arquivos autorizados.
+- A versão de QA `br.com.ultratv.nativeapp.qa107` é independente da RC8. A CI testa coexistência com o APK público de teste da RC8 (SHA-256 fixado), com dados sintéticos e sem o catálogo real/credenciais. São esperados 42 testes instrumentados por emulador e 1 teste de catálogo sintético embutido.
+- TMDB exige atribuição e, para utilização comercial, licença aplicável. Não distribuir sem conferir os requisitos de uso, incluindo o logotipo oficial aprovado.

@@ -875,9 +875,9 @@ public class MainActivity extends Activity {
         });
     }
     private boolean metadataEnabled(){return metadata!=null&&profilesReadable&&!profileState.restricted()&&metadata.enabled(profileState.active);}
-    private MetadataCore.Query bulkMetadataQuery(BulkCatalog.Title t){return new MetadataCore.Query(t.name,t.seasons>0||"Séries".equals(t.category)||"Doramas".equals(t.category));}
+    private MetadataCore.Query bulkMetadataQuery(BulkCatalog.Title t){return new MetadataCore.Query(t.name,t.seasons>0||"Séries".equals(t.category)||"Doramas".equals(t.category),t.artworkId);}
     private MetadataCore.Query entryMetadataQuery(LibraryCore.Entry e){
-        SeriesCore.Episode ep=SeriesCore.parse(e);return new MetadataCore.Query(ep==null?e.name:ep.title,ep!=null||"Séries".equals(e.category)||"Doramas".equals(e.category));
+        SeriesCore.Episode ep=SeriesCore.parse(e);return new MetadataCore.Query(ep==null?e.name:ep.title,ep!=null||"Séries".equals(e.category)||"Doramas".equals(e.category),ArtworkCore.entry(e));
     }
     private interface MetadataSink{void accept(TitleMetadata.Result r);}
     // Load the small set of cards actually visible, never the entire private catalogue.
@@ -934,10 +934,59 @@ public class MainActivity extends Activity {
         TextView info=text("Buscando informações do TMDB…",15,TEXT,false);row.addView(info,new LinearLayout.LayoutParams(0,-2,1));parent.addView(row,new LinearLayout.LayoutParams(-1,-2));
         parent.addView(text("Dados e imagens: TMDB",11,MUTED,false));
         final String[] trailer={""};Button official=button("Trailer oficial",()->openOfficialTrailer(trailer[0]));official.setVisibility(View.GONE);add(parent,official);
-        requestMetadata(info,query,r->{info.setText(r.description+(r.stale?"\n\nInformações em cache • atualização indisponível.":""));
+        MetadataSink sink=r->{info.setText(r.description+(r.stale?"\n\nInformações em cache • atualização indisponível.":""));
             if(r.poster!=null){if(showPoster){image.setImageBitmap(r.poster);image.setVisibility(View.VISIBLE);}else r.poster.recycle();}
+            else{image.setImageDrawable(null);image.setVisibility(View.GONE);}
             trailer[0]=r.trailer;official.setVisibility(MetadataCore.trailerKey(r.trailer)?View.VISIBLE:View.GONE);
-        },true);
+        };
+        Runnable refresh=()->{if(!info.isAttachedToWindow())return;info.setText("Buscando informações do TMDB…");image.setImageDrawable(null);image.setVisibility(View.GONE);trailer[0]="";official.setVisibility(View.GONE);requestMetadata(info,query,sink,true);};
+        requestMetadata(info,query,sink,true);
+        if(query.canLink()&&admin())add(parent,button("Vincular ou corrigir TMDB",()->manualMetadata(query,refresh)));
+    }
+    private void manualMetadata(MetadataCore.Query query,Runnable refresh){
+        if(!admin()||!metadataEnabled()||!query.canLink())return;
+        final String profile=profileState.active;
+        LinearLayout body=dialogBody();
+        body.addView(text("Título no catálogo: "+query.title,15,TEXT,true));
+        body.addView(text("Informe o ID numérico do filme ou série correspondente no site do TMDB. Confira o resultado antes de vincular. A associação fica somente neste perfil e título local.",14,MUTED,false));
+        EditText id=field("ID TMDB",false);id.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);body.addView(id);
+        TextView result=text("Nenhum resultado confirmado.",14,TEXT,false);body.addView(result);
+        Button confirm=button("Confirmar vínculo",()->{});confirm.setEnabled(false);body.addView(confirm);
+        final java.util.concurrent.atomic.AtomicBoolean open=new java.util.concurrent.atomic.AtomicBoolean(true);
+        final TitleMetadata.ManualChoice[] choice={null};
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Associação de metadados").setView(body).setPositiveButton("Consultar ID",null).setNeutralButton("Remover vínculo",null).setNegativeButton("Fechar",null).create();
+        dialog.setOnDismissListener(d->open.set(false));
+        dialog.setOnShowListener(d->{
+            Button probe=dialog.getButton(AlertDialog.BUTTON_POSITIVE),remove=dialog.getButton(AlertDialog.BUTTON_NEUTRAL),close=dialog.getButton(AlertDialog.BUTTON_NEGATIVE);
+            Runnable locked=()->{probe.setEnabled(false);remove.setEnabled(false);close.setEnabled(false);confirm.setEnabled(false);id.setEnabled(false);dialog.setCancelable(false);dialog.setCanceledOnTouchOutside(false);};
+            Runnable ready=()->{probe.setEnabled(true);remove.setEnabled(true);close.setEnabled(true);id.setEnabled(true);confirm.setEnabled(choice[0]!=null);dialog.setCancelable(true);dialog.setCanceledOnTouchOutside(true);};
+            TitleMetadata.Ticket active=()->open.get()&&metadataForeground&&!Thread.currentThread().isInterrupted();
+            probe.setOnClickListener(v->{
+                int requested=MetadataHealth.providerId(id.getText().toString());if(requested<=0){id.setError("Informe somente o ID numérico válido.");return;}
+                choice[0]=null;locked.run();result.setText("Consultando o ID no TMDB…");metadataWorker.getQueue().clear();
+                try{metadataWorker.execute(()->{
+                    TitleMetadata.ManualChoice found=null;try{found=metadata.probeManual(profile,query,requested,active);}catch(Exception ignored){}
+                    final TitleMetadata.ManualChoice candidate=found;
+                    handler.post(()->{if(!open.get()||isDestroyed())return;choice[0]=candidate;result.setText(candidate==null?"ID não confirmado ou serviço indisponível. Nenhum vínculo foi alterado.":candidate.label+"\nConfira se é a obra correta.");ready.run();});
+                });}catch(RejectedExecutionException e){result.setText("Busca ocupada. Tente novamente.");ready.run();}
+            });
+            confirm.setOnClickListener(v->{
+                if(!admin()||!profile.equals(profileState.active)||choice[0]==null)return;
+                final TitleMetadata.ManualChoice selected=choice[0];
+                if(MetadataHealth.providerId(id.getText().toString())!=selected.id){choice[0]=null;confirm.setEnabled(false);result.setText("O ID mudou; consulte novamente.");return;}
+                locked.run();
+                try{metadataWorker.execute(()->{
+                    boolean success=false;try{success=metadata.saveManual(selected,active);}catch(Exception ignored){}
+                    final boolean saved=success;handler.post(()->{if(!open.get()||isDestroyed())return;if(saved){dialog.dismiss();refresh.run();message("Vínculo TMDB confirmado.");}else{result.setText("Não foi possível salvar. Vínculo anterior preservado.");ready.run();}});
+                });}catch(RejectedExecutionException e){ready.run();}
+            });
+            remove.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Remover associação manual?").setMessage("O título volta à busca automática. A fonte de reprodução não será alterada.").setPositiveButton("Remover",(inner,w)->{
+                if(!admin()||!profile.equals(profileState.active))return;locked.run();
+                try{metadataWorker.execute(()->{boolean ok=true;try{metadata.removeManual(profile,query);}catch(Exception e){ok=false;}final boolean removed=ok;handler.post(()->{
+                    if(!open.get()||isDestroyed())return;if(removed){dialog.dismiss();refresh.run();message("Busca automática restaurada.");}else{result.setText("Não foi possível remover o vínculo.");ready.run();}
+                });});}catch(RejectedExecutionException e){ready.run();}
+            }).setNegativeButton("Cancelar",null).show());
+        });dialog.show();
     }
     private void pickLocalPreview(View owner,MetadataCore.Query query){
         if(!admin()||busy||query.title.isEmpty()||previewPickerQuery!=null)return;
@@ -978,34 +1027,87 @@ public class MainActivity extends Activity {
         group.addOnAttachStateChangeListener(attach);if(group.isAttachedToWindow())attach.onViewAttachedToWindow(group);
     }
     private void showBulkPresentation(BulkCatalog.Title t){
-        if(!metadataEnabled()||t.seasons==0){showBulkTitle(t);return;}
+        if(t.seasons==0){showBulkTitle(t);return;}
         String profile=profileState.active;int rev=bulkRevision;
         LinearLayout body=dialogBody();body.addView(text(CatalogPresentation.category(t.category)+(t.seasons>0?" · "+t.seasons+" temporadas":""),
             14,ACCENT,true));
         if(t.seasons>0)body.addView(text(t.items+" episódios",14,MUTED,false));
-        appendMetadata(body,bulkMetadataQuery(t));ScrollView scroll=new ScrollView(this);scroll.addView(body);
+        boolean localArt=t.artworkId!=null&&store.hasArtwork(t.artworkId);
+        if(localArt){ImageView picture=new ImageView(this);picture.setScaleType(ImageView.ScaleType.FIT_CENTER);picture.setContentDescription("Capa personalizada");body.addView(picture,new LinearLayout.LayoutParams(px(isTv?150:104),px(isTv?210:150)));picture.post(()->requestArtworkThumb(t.artworkId,320,picture,picture::setImageBitmap));}
+        appendMetadata(body,bulkMetadataQuery(t),!localArt);
+        appendLocalPreview(body,bulkMetadataQuery(t));
+        ScrollView scroll=new ScrollView(this);scroll.addView(body);
         new AlertDialog.Builder(this).setTitle(t.name).setView(scroll).setPositiveButton(t.seasons>0?"Temporadas e episódios":"Assistir",(d,w)->{if(bulkCurrent(profile,rev))showBulkTitle(t);}).setNegativeButton("Voltar",null).show();
     }
+    private interface MetadataAction{void accept(boolean replace);}
     private void metadataSettings(){
         if(!admin())return;final String profile=profileState.active;
         LinearLayout body=dialogBody();
         body.addView(text("Capas e informações por título",18,ACCENT,true));
-        body.addView(text("Ative com seu token de leitura da API do TMDB. Apenas o título e, quando disponível, o ano e o tipo são pesquisados ao visualizar itens. Os endereços de reprodução nunca são enviados. Uso pessoal, com cache local de até 1.536 títulos. A prévia de trailer oficial abre o provedor somente ao clicar; resultados ambíguos continuam sem capa.",14,TEXT,false));
-        body.addView(text("Status: "+(metadata.enabled(profile)?"ativado":"desativado"),14,MUTED,true));
+        body.addView(text("Use seu token de leitura TMDB. A conexão é testada antes de gravar a credencial protegida. Apenas título, ano e tipo são consultados ao visualizar itens; não são enviados endereços de reprodução. O cache é local e limitado a 1.536 títulos. Resultados ambíguos não recebem capas incorretas.",14,TEXT,false));
+        TextView status=text(metadata.enabled(profile)?"Ativado • conexão ainda não verificada nesta tela":"Desativado",14,ACCENT,true);body.addView(status);
+        TextView counts=text("Consultando cache local…",14,MUTED,false);body.addView(counts);
         EditText token=field("Token de leitura TMDB (Bearer)",true);body.addView(token);
+        body.addView(button("Obter token na conta TMDB",()->{
+            try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://www.themoviedb.org/settings/api")));}
+            catch(ActivityNotFoundException|SecurityException e){message("Acesse themoviedb.org/settings/api no navegador.");}
+        }));
         body.addView(text("Sobre / Créditos: This product uses the TMDB API but is not endorsed or certified by TMDB.\nhttps://www.themoviedb.org",12,MUTED,false));
         ScrollView scroll=new ScrollView(this);scroll.addView(body);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Capas e informações").setView(scroll).setPositiveButton("Ativar / atualizar",null).setNegativeButton("Fechar",null).setNeutralButton("Desativar e limpar",(d,w)->{
-            if(!profile.equals(profileState.active))return;
-            metadata.disable(profile);render();try{metadataWorker.execute(()->{try{metadata.clear(profile);}catch(Exception ignored){}});}catch(RejectedExecutionException ignored){}message("Integração desativada.");
-        }).create();
-        dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-            if(!profile.equals(profileState.active)||!admin())return;String value=token.getText().toString().trim();
-            if(!value.matches("[A-Za-z0-9._-]{30,600}")){token.setError("Informe o token de leitura válido.");return;}
-            try{metadataWorker.execute(()->{boolean ok=false;try{metadata.enable(profile,value);ok=true;}catch(Exception ignored){}final boolean done=ok;
-                handler.post(()->{if(!isDestroyed()&&profile.equals(profileState.active)){render();message(done?"Metadados ativados. Abra um título para consultar.":"Não foi possível proteger o token.");}});
-            });token.setText("");dialog.dismiss();}catch(RejectedExecutionException ex){token.setError("Aguarde as buscas atuais.");}
-        }));dialog.show();
+        final java.util.concurrent.atomic.AtomicBoolean open=new java.util.concurrent.atomic.AtomicBoolean(true);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Capas e informações").setView(scroll).setPositiveButton("Validar e ativar",null).setNegativeButton("Fechar",null).setNeutralButton("Desativar e limpar",null).create();
+        dialog.setOnDismissListener(d->{open.set(false);token.setText("");if(!isDestroyed()&&profile.equals(profileState.active))render();});
+        Runnable loadCounts=()->{
+            try{metadataWorker.execute(()->{
+                String summary;
+                try{
+                    MetadataHealth.Coverage c=metadata.coverage(profile);long imported=BulkCatalog.countTitles(this,profile,null);
+                    summary="Catálogo importado: "+imported+" títulos\nCache local: "+c.total+" registros\nIdentificados: "+c.matched+" • Com capa: "+c.posters+"\nIdentificados sem capa: "+c.missingPoster()+" • Sem correspondência: "+c.unmatched+"\nO cache não representa a cobertura do catálogo inteiro.";
+                }catch(Exception e){summary="Contagem do cache indisponível.";}
+                final String report=summary;
+                handler.post(()->{if(open.get()&&!isDestroyed())counts.setText(report);});
+            });}catch(RejectedExecutionException e){counts.setText("Buscas ocupadas. Reabra para atualizar as contagens.");}
+        };
+        dialog.setOnShowListener(d->{
+            Button save=dialog.getButton(AlertDialog.BUTTON_POSITIVE),close=dialog.getButton(AlertDialog.BUTTON_NEGATIVE),disable=dialog.getButton(AlertDialog.BUTTON_NEUTRAL);
+            Button check=button("Testar conexão salva",()->{});check.setEnabled(metadata.enabled(profile));body.addView(check,Math.max(0,body.getChildCount()-1));
+            Runnable ready=()->{
+                if(open.get()){save.setEnabled(true);close.setEnabled(true);disable.setEnabled(true);check.setEnabled(metadata.enabled(profile));dialog.setCancelable(true);dialog.setCanceledOnTouchOutside(true);}
+            };
+            MetadataAction verify=replace->{
+                if(!open.get()||!profile.equals(profileState.active)||!admin())return;
+                final String candidate=replace?MetadataHealth.normalizeToken(token.getText().toString()):null;
+                if(replace&&candidate==null){token.setError(MetadataHealth.State.INVALID_FORMAT.message);return;}
+                save.setEnabled(false);close.setEnabled(false);disable.setEnabled(false);check.setEnabled(false);dialog.setCancelable(false);dialog.setCanceledOnTouchOutside(false);
+                status.setText("Verificando conexão segura com TMDB…");token.setText("");
+                // Remove obsolete queued poster work; serialize provider requests and retain its rate limit.
+                metadataWorker.getQueue().clear();
+                try{metadataWorker.execute(()->{
+                    MetadataHealth.State result=replace?metadata.verifyAndEnable(profile,candidate,()->open.get()&&metadataForeground&&!Thread.currentThread().isInterrupted()):metadata.checkSaved(profile);
+                    handler.post(()->{
+                        if(!open.get()||isDestroyed()||!profile.equals(profileState.active))return;
+                        status.setText(result.message+(replace&&result!=MetadataHealth.State.VERIFIED&&metadata.enabled(profile)?"\nA credencial anterior foi preservada.":""));
+                        ready.run();loadCounts.run();
+                    });
+                });}catch(RejectedExecutionException e){status.setText("Buscas ocupadas. Tente novamente.");ready.run();}
+            };
+            save.setOnClickListener(v->verify.accept(true));check.setOnClickListener(v->verify.accept(false));
+            disable.setOnClickListener(v->{
+                if(!profile.equals(profileState.active)||!admin())return;
+                save.setEnabled(false);close.setEnabled(false);disable.setEnabled(false);check.setEnabled(false);dialog.setCancelable(false);dialog.setCanceledOnTouchOutside(false);
+                metadata.disable(profile);metadataWorker.getQueue().clear();
+                try{metadataWorker.execute(()->{
+                    boolean ok=true;try{metadata.clear(profile);}catch(Exception e){ok=false;}
+                    final boolean cleared=ok;handler.post(()->{
+                        if(!open.get()||isDestroyed())return;
+                        status.setText(cleared?"Integração desativada e cache limpo.":"Integração desativada; limpeza indisponível. Tente novamente.");
+                        ready.run();loadCounts.run();
+                    });
+                });}catch(RejectedExecutionException e){status.setText("Integração desativada; limpeza pendente. Tente novamente.");ready.run();}
+            });
+            loadCounts.run();
+        });dialog.show();
+        if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     }
     private String introKey(){
         if(current==null||qaMode||!SeriesCore.episodic(current.category))return null;
@@ -1395,7 +1497,7 @@ public class MainActivity extends Activity {
         LibraryCore.Entry resume=series.resume();if(resume!=null)add(catalog,anchor(primaryButton(resume.position>0?"Continuar assistindo":"Assistir episódio disponível",()->{if(entries.contains(resume))choose(resume);}),"series:watch"));
         else catalog.addView(text("Selecione o episódio desejado.",14,MUTED,false));
         renderArtwork(catalog,ArtworkCore.series(series.key));
-        MetadataCore.Query meta=new MetadataCore.Query(series.title,true);
+        MetadataCore.Query meta=new MetadataCore.Query(series.title,true,ArtworkCore.series(series.key));
         appendMetadata(catalog,meta,!store.hasArtwork(ArtworkCore.series(series.key)));
         appendLocalPreview(catalog,meta);
         if(series.seasons.size()>1){

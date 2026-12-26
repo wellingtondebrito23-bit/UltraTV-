@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Capture the original compiled APK on a clean Android emulator. No external media is requested."""
 import pathlib,re,subprocess,time,xml.etree.ElementTree as ET
-P="br.com.ultratv.nativeapp.qa106"
+P="br.com.ultratv.nativeapp.qa107"
 OUT=pathlib.Path("build/mobile-preview")
 OUT.mkdir(parents=True,exist_ok=True)
 def adb(*args, binary=False, timeout=35):

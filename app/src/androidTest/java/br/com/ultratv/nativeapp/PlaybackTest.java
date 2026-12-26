@@ -89,6 +89,42 @@ public class PlaybackTest {
         assertTrue(LocalPreview.permittedData(local,local));assertEquals(20000L,LocalPreview.MAX_MS);
     }
 
+    @Test public void rc9MetadataHealthAndManualLinks() throws Exception {
+        android.content.Context ctx=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getTargetContext();
+        TitleMetadata metadata=new TitleMetadata(ctx);String profile="qa-rc9-health",other="qa-rc9-other";
+        String fixture="qa_fixture_not_a_real_provider_token_1234567890";
+        String second="qa_fixture_not_a_real_provider_token_9876543210";
+        String identityA=String.format(java.util.Locale.ROOT,"%064d",1),identityB=String.format(java.util.Locale.ROOT,"%064d",2);
+        MetadataCore.Query q=new MetadataCore.Query("Aurora QA (2021)",false,identityA);
+        MetadataCore.Query duplicate=new MetadataCore.Query("Aurora QA (2021)",false,identityB);
+        android.content.SharedPreferences prefs=ctx.getSharedPreferences("tmdb_private_v1",android.content.Context.MODE_PRIVATE);
+        try{
+            metadata.disable(profile);metadata.clear(profile);metadata.disable(other);metadata.clear(other);
+            assertEquals(MetadataHealth.State.INVALID_FORMAT,metadata.verifyAndEnable(profile,"bad",()->true,t->{fail("Token inválido não deve acessar a rede");return MetadataHealth.State.VERIFIED;}));
+            assertEquals(MetadataHealth.State.VERIFIED,metadata.verifyAndEnable(profile,"Bearer "+fixture,()->true,t->{assertEquals(fixture,t);return MetadataHealth.State.VERIFIED;}));
+            assertTrue(metadata.enabled(profile));String encrypted=prefs.getString(profile,"");assertFalse(encrypted.contains(fixture));
+            assertEquals(MetadataHealth.State.UNAUTHORIZED,metadata.verifyAndEnable(profile,second,()->true,t->MetadataHealth.State.UNAUTHORIZED));
+            assertEquals(encrypted,prefs.getString(profile,""));
+            assertEquals(MetadataHealth.State.CANCELLED,metadata.verifyAndEnable(profile,second,()->false,t->{fail("Cancelado");return MetadataHealth.State.VERIFIED;}));
+            assertEquals(encrypted,prefs.getString(profile,""));
+            assertEquals(0,metadata.coverage(profile).total);
+            assertTrue(q.canLink());assertNotEquals(q.metadataKey(),duplicate.metadataKey());
+            assertEquals(-1,metadata.linkedId(profile,q));assertEquals(-1,metadata.linkedId(other,q));
+            TitleMetadata.ManualChoice candidate=metadata.probeManual(profile,q,101,()->true,(url,token)->{
+                assertTrue(url.endsWith("/movie/101?language=pt-BR"));assertEquals(fixture,token);
+                assertFalse(url.contains("Aurora"));return new org.json.JSONObject().put("id",101).put("title","Aurora QA").put("release_date","2021-01-01");
+            });
+            assertNotNull(candidate);assertTrue(candidate.label.contains("2021"));assertEquals(-1,metadata.linkedId(profile,q));
+            assertTrue(metadata.saveManual(candidate,()->true));assertEquals(101,metadata.linkedId(profile,q));
+            assertEquals(-1,metadata.linkedId(profile,duplicate));assertEquals(-1,metadata.linkedId(other,q));
+            assertNull(metadata.probeManual(profile,q,101,()->true,(url,t)->new org.json.JSONObject().put("id",101).put("title","QA").put("adult",true)));
+            metadata.removeManual(profile,q);assertEquals(-1,metadata.linkedId(profile,q));
+            assertTrue(metadata.saveManual(candidate,()->true));
+            metadata.disable(profile);assertFalse(metadata.saveManual(candidate,()->true));metadata.clear(profile);
+            assertEquals(-1,metadata.linkedId(profile,q));assertEquals(0,metadata.coverage(profile).total);
+        }finally{metadata.disable(profile);metadata.clear(profile);metadata.disable(other);metadata.clear(other);metadata.close();}
+    }
+
     @Test public void rc8LocalPreviewDecodesMutedSyntheticVideo() throws Exception {
         org.junit.Assume.assumeTrue(android.os.Build.VERSION.SDK_INT>=29);
         android.content.Context ctx=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getTargetContext();

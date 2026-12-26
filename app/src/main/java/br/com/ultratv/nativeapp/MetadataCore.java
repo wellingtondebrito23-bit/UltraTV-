@@ -11,8 +11,10 @@ final class MetadataCore {
     private static final Pattern YEAR=Pattern.compile("(?s)^(.*?)\\s*[(\\[]((?:19|20)\\d{2})[)\\]]\\s*$");
     private static final String TAG="(?:L|DUB|DUBLADO|LEG|LEGENDADO|DUAL|DUAL AUDIO|HDR|HDR10|DV|HYBRID|LANÇAMENTO|CINEMA|4K|UHD|FHD|HD|SD|1080P|720P|2160P)";
     static final class Query {
-        final String title,year;final boolean tv;
-        Query(String name,boolean tv){
+        final String title,year,identity;final boolean tv;
+        Query(String name,boolean tv){this(name,tv,null);}
+        Query(String name,boolean tv,String identity){
+            this.identity=identity!=null&&identity.matches("[a-f0-9]{64}")?identity:"";
             String n=name==null?"":name.trim();
             // Only strip explicitly delimited, known presentation tags at the end.
             n=n.replaceAll("(?iu)(?:\\s*(?:\\["+TAG+"\\]|\\("+TAG+"\\)))+$","").trim();
@@ -21,6 +23,8 @@ final class MetadataCore {
             boolean found=m.matches();title=found?m.group(1).trim():n;year=found?m.group(2):"";this.tv=tv;
         }
         String key(){return (tv?"tv":"movie")+"|"+normal(title)+"|"+year;}
+        String metadataKey(){return identity.isEmpty()?key():key()+"|"+identity;}
+        boolean canLink(){return !identity.isEmpty()&&!title.isEmpty();}
     }
     static String normal(String s){return Normalizer.normalize(s==null?"":s,Normalizer.Form.NFD).replaceAll("\\p{M}","").toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+"," ").trim();}
     static int pages(JSONObject response){return response==null?-1:response.optInt("total_pages",-1);}
