@@ -9,7 +9,9 @@ using System;
 using System.IO;
 class Fixture { static void Main() { File.WriteAllText(Path.Combine(Path.GetTempPath(),"UltraCineInstallerQA-Launched.txt"), Environment.CurrentDirectory); } }
 '@ | Set-Content -Encoding UTF8 "$root/Fixture.cs"
-& $csc /nologo /target:winexe /platform:x64 "/out:$fixture/UltraCine.exe" "$root/Fixture.cs"
+$fixtureExe = Join-Path $fixture "UltraCine.exe"
+$fixtureSource = Join-Path $root "Fixture.cs"
+& $csc /nologo /target:winexe /platform:x64 "/out:$fixtureExe" $fixtureSource
 if($LASTEXITCODE -ne 0){throw "Compile fixture"}
 Set-Content -Encoding UTF8 "$fixture/catalog.ucatalog" 'synthetic'
 Set-Content -Encoding UTF8 "$fixture/qa-readme.txt" 'test only'

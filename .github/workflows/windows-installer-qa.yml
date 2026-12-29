@@ -18,7 +18,9 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force build/installer | Out-Null
           $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-          & $csc /nologo /target:winexe /platform:x64 /optimize+ /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Core.dll /r:System.IO.Compression.dll /out:build/installer/UltraCine-Setup-Stub.exe installer/Installer.cs
+          $output = Join-Path (Resolve-Path build/installer).Path "UltraCine-Setup-Stub.exe"
+          $source = (Resolve-Path installer/Installer.cs).Path
+          & $csc /nologo /target:winexe /platform:x64 /optimize+ /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Core.dll /r:System.IO.Compression.dll "/out:$output" $source
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Test installation and shortcuts with synthetic payload
         shell: pwsh
