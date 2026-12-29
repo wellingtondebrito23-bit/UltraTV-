@@ -29,10 +29,64 @@ public class PlaybackTest {
         if(v instanceof android.view.ViewGroup){android.view.ViewGroup g=(android.view.ViewGroup)v;for(int i=0;i<g.getChildCount();i++){android.widget.Button b=button(g.getChildAt(i),label);if(b!=null)return b;}}
         return null;
     }
+    private org.json.JSONObject rc10Page(int p,int total,org.json.JSONObject... items)throws Exception{
+        org.json.JSONArray a=new org.json.JSONArray();for(org.json.JSONObject item:items)a.put(item);
+        return new org.json.JSONObject().put("page",p).put("total_pages",total).put("results",a);
+    }
+    private org.json.JSONObject rc10Work(int id)throws Exception{
+        return new org.json.JSONObject().put("id",id).put("title","Aurora QA").put("release_date","2021-01-01").put("overview","Sinopse de teste "+id).put("poster_path","/qa.jpg")
+            .put("videos",new org.json.JSONObject().put("results",new org.json.JSONArray().put(new org.json.JSONObject().put("key","abcdefghijk").put("official",true).put("site","YouTube").put("type","Trailer").put("iso_639_1","pt"))));
+    }
+    @Test public void rc10MetadataSearchOutcomes()throws Exception{
+        MetadataCore.Query q=new MetadataCore.Query("Aurora QA (2021)",false);
+        org.json.JSONObject one=rc10Work(41),two=rc10Work(42);
+        assertEquals(MetadataCore.SearchState.MATCH,MetadataCore.search(q,java.util.Arrays.asList(rc10Page(1,2,one),rc10Page(2,2,one))).state);
+        assertEquals(MetadataCore.SearchState.AMBIGUOUS,MetadataCore.search(q,java.util.Arrays.asList(rc10Page(1,2,one),rc10Page(2,2,two))).state);
+        assertEquals(MetadataCore.SearchState.TOO_BROAD,MetadataCore.search(q,java.util.Collections.singletonList(rc10Page(1,5,one))).state);
+        assertEquals(MetadataCore.SearchState.INCOMPLETE,MetadataCore.search(q,java.util.Collections.singletonList(rc10Page(1,2,one))).state);
+        assertEquals(MetadataCore.SearchState.NO_MATCH,MetadataCore.search(q,java.util.Collections.singletonList(rc10Page(1,0).put("total_results",0))).state);
+        assertEquals(MetadataCore.SearchState.INCOMPLETE,MetadataCore.search(q,java.util.Collections.singletonList(rc10Page(1,0))).state);
+        assertEquals(MetadataCore.SearchState.INCOMPLETE,MetadataCore.search(q,java.util.Arrays.asList(rc10Page(1,2,one,two),new org.json.JSONObject().put("total_pages",2))).state);
+        org.json.JSONObject blank=one.put("overview",org.json.JSONObject.NULL).put("genres",new org.json.JSONArray().put(new org.json.JSONObject().put("name",org.json.JSONObject.NULL)));
+        assertTrue(MetadataCore.clean(blank,"overview").isEmpty());
+        assertTrue(MetadataCore.description(blank,false,new org.json.JSONObject().put("overview","Fallback QA")).contains("Sinopse em inglês: Fallback QA"));
+        assertFalse(MetadataCore.description(blank,false).contains("null"));
+        assertFalse(MetadataCore.sameProvider(0,0));assertFalse(MetadataCore.sameProvider(41,42));assertTrue(MetadataCore.sameProvider(41,41));
+    }
+    @Test public void rc10MetadataCacheRecovery()throws Exception{
+        android.content.Context ctx=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getTargetContext();
+        TitleMetadata metadata=new TitleMetadata(ctx);String profile="qa-rc10-cache",other="qa-rc10-cache-other";
+        MetadataCore.Query q=new MetadataCore.Query("Aurora QA (2021)",false,"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc");
+        byte[] art;
+        android.graphics.Bitmap fixture=android.graphics.Bitmap.createBitmap(16,24,android.graphics.Bitmap.Config.ARGB_8888);
+        try(java.io.ByteArrayOutputStream buffer=new java.io.ByteArrayOutputStream()){assertTrue(fixture.compress(android.graphics.Bitmap.CompressFormat.JPEG,80,buffer));art=buffer.toByteArray();}finally{fixture.recycle();}
+        try{
+            metadata.disable(profile);metadata.clear(profile);metadata.disable(other);metadata.clear(other);
+            metadata.enable(profile,"qa_fixture_not_a_real_provider_token_1234567890");
+            metadata.enable(other,"qa_fixture_not_a_real_provider_token_1234567890");
+            TitleMetadata.ManualProbe first=(url,token)->url.contains("/search/")?rc10Page(1,1,rc10Work(41)):rc10Work(41);
+            TitleMetadata.Result initial=metadata.lookup(profile,q,()->true,false,first,path->art);
+            assertNotNull(initial.poster);initial.poster.recycle();assertTrue(initial.description.contains("41"));
+            TitleMetadata.Result saved=metadata.lookup(profile,q,()->true,false,(url,t)->{fail("Cache fresco não consulta API");return null;},path->{fail("Cache fresco não baixa capa");return null;});
+            assertNotNull(saved.poster);saved.poster.recycle();
+            TitleMetadata.Result stale=metadata.lookup(profile,q,()->true,true,first,path->{throw new java.io.IOException("synthetic");});
+            assertTrue(stale.stale);assertNotNull(stale.poster);stale.poster.recycle();assertEquals(1,metadata.coverage(profile).posters);
+            assertEquals(0,metadata.coverage(other).total);
+            TitleMetadata.Result changed=metadata.lookup(profile,q,()->true,true,(url,t)->url.contains("/search/")?rc10Page(1,1,rc10Work(42)):rc10Work(42),path->null);
+            assertNull(changed.poster);assertFalse(changed.stale);assertTrue(changed.description.contains("42"));assertEquals(0,metadata.coverage(profile).posters);
+            TitleMetadata.Result uncertain=metadata.lookup(other,q,()->true,true,(url,t)->rc10Page(1,6),path->null);
+            assertTrue(uncertain.description.contains("ampla"));assertEquals(0,metadata.coverage(other).total);
+            TitleMetadata.Result empty=metadata.lookup(other,q,()->true,true,(url,t)->rc10Page(1,0).put("total_results",0),path->null);
+            assertTrue(empty.description.contains("Nenhuma"));assertEquals(1,metadata.coverage(other).unmatched);
+            TitleMetadata.Result fixed=metadata.lookup(other,q,()->true,true,first,path->art);
+            assertNotNull(fixed.poster);fixed.poster.recycle();assertEquals(1,metadata.coverage(other).matched);
+            assertNull(metadata.lookup(other,q,()->false,true,first,path->art));
+        }finally{metadata.disable(profile);metadata.clear(profile);metadata.disable(other);metadata.clear(other);metadata.close();}
+    }
     @Test public void metadataMatchingAndIntroRules() throws Exception {
         org.json.JSONObject row=new org.json.JSONObject().put("id",101).put("title","História QA").put("original_title","QA Story").put("release_date","2021-05-12").put("overview","Sinopse sintética").put("vote_average",8.1).put("vote_count",4);
         org.json.JSONObject other=new org.json.JSONObject().put("id",102).put("title","História QA").put("release_date","2023-05-12");
-        org.json.JSONObject results=new org.json.JSONObject().put("results",new org.json.JSONArray().put(row).put(other)).put("total_pages",1);
+        org.json.JSONObject results=new org.json.JSONObject().put("page",1).put("results",new org.json.JSONArray().put(row).put(other)).put("total_pages",1);
         MetadataCore.Query query=new MetadataCore.Query("Historia QA (2021) [L] [HDR]",false);
         assertEquals("2021",query.year);assertEquals(101,MetadataCore.match(query,results).getInt("id"));
         assertNull(MetadataCore.match(new MetadataCore.Query("História QA",false),results));

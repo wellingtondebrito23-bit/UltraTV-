@@ -254,3 +254,12 @@ Não há APK para Tizen (Samsung), webOS (LG) ou iOS. Não há catálogo ilimita
 - As séries importadas também apresentam detalhes antes das temporadas mesmo sem token; as prévias locais continuam opcionais e somente de arquivos autorizados.
 - A versão de QA `br.com.ultratv.nativeapp.qa107` é independente da RC8. A CI testa coexistência com o APK público de teste da RC8 (SHA-256 fixado), com dados sintéticos e sem o catálogo real/credenciais. São esperados 42 testes instrumentados por emulador e 1 teste de catálogo sintético embutido.
 - TMDB exige atribuição e, para utilização comercial, licença aplicável. Não distribuir sem conferir os requisitos de uso, incluindo o logotipo oficial aprovado.
+
+## UltraCine 1.00 RC10 — resiliência de capas e informações
+
+- As consultas classificam resultados exatos, ausência confirmada, homônimos, buscas amplas e respostas incompletas; apenas uma ausência confirmada entra no cache negativo.
+- A atualização manual no detalhe ignora a validade do cache, mas respeita os intervalos de proteção do serviço. Durante falhas transitórias, dados já consultados são identificados como cache; uma falha parcial não elimina a capa ou as informações da mesma obra confirmada.
+- Cache SQLite atualizado sem perder vínculos manuais: metadados novos armazenam ID do provedor para impedir reaproveitamento de capas de obras diferentes. As antigas entradas negativas são invalidadas para repetir consultas com a lógica nova.
+- Tratamento de campos JSON nulos, espera curta em falhas de conexão e isolamento de bloqueios de autorização por perfil. As consultas permanecem limitadas às telas visíveis; não acessam fontes de reprodução. Fila com 48 posições, quatro reservadas para consultas explícitas, prioriza detalhes/configurações sem descartar tarefas já agendadas.
+- QA independente `br.com.ultratv.nativeapp.qa108`, versionCode 109. A CI foi preparada para verificar coexistência com a RC9 e 44 testes instrumentados + 1 teste de catálogo sintético por emulador. Não publicar credenciais, APK privado, acervo ou chaves.
+- Resultados de testes sintéticos não demonstram cobertura real de capas; a integração autorizada requer token válido inserido pelo usuário e verificação no dispositivo.

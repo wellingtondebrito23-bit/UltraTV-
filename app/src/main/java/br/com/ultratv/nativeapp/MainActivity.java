@@ -45,7 +45,20 @@ public class MainActivity extends Activity {
     private View previewPickerOwner;
     private boolean introHandled=false,introAutoExecuted=false;
     private volatile boolean metadataForeground=false;
-    private final ThreadPoolExecutor metadataWorker=new ThreadPoolExecutor(1,1,0L,TimeUnit.MILLISECONDS,new ArrayBlockingQueue<Runnable>(48),new ThreadPoolExecutor.AbortPolicy());
+    // Reserve four slots for foreground details/settings, keeping a single rate-limited worker.
+    private final LinkedBlockingDeque<Runnable> metadataQueue=new LinkedBlockingDeque<>(48);
+    private final ThreadPoolExecutor metadataWorker=new ThreadPoolExecutor(1,1,0L,TimeUnit.MILLISECONDS,metadataQueue,new ThreadPoolExecutor.AbortPolicy());
+    private void enqueueMetadata(Runnable task,boolean priority){
+        if(metadataWorker.isShutdown())throw new RejectedExecutionException();
+        if(!priority){
+            if(metadataQueue.remainingCapacity()<=4)throw new RejectedExecutionException();
+            metadataWorker.execute(task);return;
+        }
+        metadataWorker.prestartCoreThread();
+        if(!metadataQueue.offerFirst(task))throw new RejectedExecutionException();
+        if(metadataWorker.isShutdown()&&metadataQueue.remove(task))throw new RejectedExecutionException();
+    }
+    private void enqueueMetadata(Runnable task){enqueueMetadata(task,true);}
     private final ExecutorService artworkWorker=new ThreadPoolExecutor(1,1,0L,TimeUnit.MILLISECONDS,new ArrayBlockingQueue<Runnable>(32),new ThreadPoolExecutor.DiscardOldestPolicy());
     private final android.util.LruCache<String,android.graphics.Bitmap> artworkThumbs=new android.util.LruCache<String,android.graphics.Bitmap>(4*1024*1024){
         @Override protected int sizeOf(String key,android.graphics.Bitmap b){return b.getAllocationByteCount();}
@@ -882,27 +895,35 @@ public class MainActivity extends Activity {
     private interface MetadataSink{void accept(TitleMetadata.Result r);}
     // Load the small set of cards actually visible, never the entire private catalogue.
     private void requestMetadata(View v,MetadataCore.Query q,MetadataSink sink,boolean detail){
-        if(!metadataEnabled()||q.title.isEmpty()||q.title.length()>240)return;
+        requestMetadata(v,q,sink,detail,false);
+    }
+    private void requestMetadata(View v,MetadataCore.Query q,MetadataSink sink,boolean detail,boolean force){
+        if(!metadataEnabled()||q.title.isEmpty()||q.title.length()>240){
+            if(detail)sink.accept(new TitleMetadata.Result("Título indisponível para consulta segura.",null));
+            return;
+        }
         final String profile=profileState.active;
         final java.util.concurrent.atomic.AtomicBoolean cancelled=new java.util.concurrent.atomic.AtomicBoolean(false);
         final boolean[] started={false};
         final Runnable[] work={null};
+        final Runnable[] cleanup={null};
         Runnable start=()->{
             if(started[0]||cancelled.get()||isDestroyed()||!foreground||!v.isAttachedToWindow()||!metadataEnabled()||!profile.equals(profileState.active)||!v.getGlobalVisibleRect(new android.graphics.Rect()))return;
             started[0]=true;
             work[0]=()->{
                 if(cancelled.get())return;
                 TitleMetadata.Result result=null;
-                try{if(metadata.enabled(profile))result=metadata.lookup(profile,q,()->!cancelled.get()&&metadataForeground&&!Thread.currentThread().isInterrupted());}catch(Exception ignored){}
+                try{if(metadata.enabled(profile))result=metadata.lookup(profile,q,()->!cancelled.get()&&metadataForeground&&!Thread.currentThread().isInterrupted(),force);}catch(Exception ignored){}
                 final TitleMetadata.Result found=result;
                 handler.post(()->{
+                    if(cleanup[0]!=null)cleanup[0].run();
                     if(cancelled.get()||isDestroyed()||!v.isAttachedToWindow()||!metadataEnabled()||!profile.equals(profileState.active)){if(found!=null&&found.poster!=null)found.poster.recycle();return;}
                     if(found!=null)sink.accept(found);
-                    else if(detail)sink.accept(new TitleMetadata.Result("Sem correspondência segura ou serviço indisponível. Confira o token e tente novamente.",null));
+                    else if(detail)sink.accept(new TitleMetadata.Result("Consulta interrompida ou indisponível. Tente novamente.",null));
                 });
             };
-            try{metadataWorker.execute(work[0]);}
-            catch(RejectedExecutionException ex){started[0]=false;if(detail)sink.accept(new TitleMetadata.Result("Busca ocupada. Abra novamente em instantes.",null));}
+            try{enqueueMetadata(work[0],detail);}
+            catch(RejectedExecutionException ex){started[0]=false;if(detail){if(cleanup[0]!=null)cleanup[0].run();sink.accept(new TitleMetadata.Result("Busca ocupada. Tente novamente em instantes.",null));}}
         };
         ViewTreeObserver.OnScrollChangedListener scroll=start::run;
         ViewTreeObserver.OnGlobalLayoutListener layout=start::run;
@@ -913,6 +934,10 @@ public class MainActivity extends Activity {
                 if(view.getViewTreeObserver().isAlive()){view.getViewTreeObserver().removeOnScrollChangedListener(scroll);view.getViewTreeObserver().removeOnGlobalLayoutListener(layout);}
                 view.removeOnAttachStateChangeListener(this);
             }
+        };
+        cleanup[0]=()->{
+            if(v.getViewTreeObserver().isAlive()){v.getViewTreeObserver().removeOnScrollChangedListener(scroll);v.getViewTreeObserver().removeOnGlobalLayoutListener(layout);}
+            v.removeOnAttachStateChangeListener(attach);
         };
         v.addOnAttachStateChangeListener(attach);if(v.isAttachedToWindow())attach.onViewAttachedToWindow(v);
     }
@@ -934,14 +959,22 @@ public class MainActivity extends Activity {
         TextView info=text("Buscando informações do TMDB…",15,TEXT,false);row.addView(info,new LinearLayout.LayoutParams(0,-2,1));parent.addView(row,new LinearLayout.LayoutParams(-1,-2));
         parent.addView(text("Dados e imagens: TMDB",11,MUTED,false));
         final String[] trailer={""};Button official=button("Trailer oficial",()->openOfficialTrailer(trailer[0]));official.setVisibility(View.GONE);add(parent,official);
-        MetadataSink sink=r->{info.setText(r.description+(r.stale?"\n\nInformações em cache • atualização indisponível.":""));
+        Button update=button("Atualizar capas e informações",()->{});update.setEnabled(false);add(parent,update);
+        final boolean[] refreshing={true};
+        MetadataSink sink=r->{refreshing[0]=false;update.setEnabled(true);
+            info.setText(r.description+(r.stale?"\n\nInformações em cache • atualização indisponível.":"")+(r.notice.isEmpty()?"":"\n\n"+r.notice));
             if(r.poster!=null){if(showPoster){image.setImageBitmap(r.poster);image.setVisibility(View.VISIBLE);}else r.poster.recycle();}
             else{image.setImageDrawable(null);image.setVisibility(View.GONE);}
             trailer[0]=r.trailer;official.setVisibility(MetadataCore.trailerKey(r.trailer)?View.VISIBLE:View.GONE);
         };
-        Runnable refresh=()->{if(!info.isAttachedToWindow())return;info.setText("Buscando informações do TMDB…");image.setImageDrawable(null);image.setVisibility(View.GONE);trailer[0]="";official.setVisibility(View.GONE);requestMetadata(info,query,sink,true);};
+        Runnable refresh=()->{if(!info.isAttachedToWindow()||refreshing[0])return;
+            refreshing[0]=true;update.setEnabled(false);info.setText("Atualizando informações do TMDB…");requestMetadata(info,query,sink,true,true);};
+        update.setOnClickListener(v->refresh.run());
         requestMetadata(info,query,sink,true);
-        if(query.canLink()&&admin())add(parent,button("Vincular ou corrigir TMDB",()->manualMetadata(query,refresh)));
+        if(query.canLink()&&admin())add(parent,button("Vincular ou corrigir TMDB",()->{
+            if(refreshing[0]){message("Aguarde a consulta atual.");return;}
+            manualMetadata(query,()->{image.setImageDrawable(null);image.setVisibility(View.GONE);trailer[0]="";official.setVisibility(View.GONE);refresh.run();});
+        }));
     }
     private void manualMetadata(MetadataCore.Query query,Runnable refresh){
         if(!admin()||!metadataEnabled()||!query.canLink())return;
@@ -963,8 +996,8 @@ public class MainActivity extends Activity {
             TitleMetadata.Ticket active=()->open.get()&&metadataForeground&&!Thread.currentThread().isInterrupted();
             probe.setOnClickListener(v->{
                 int requested=MetadataHealth.providerId(id.getText().toString());if(requested<=0){id.setError("Informe somente o ID numérico válido.");return;}
-                choice[0]=null;locked.run();result.setText("Consultando o ID no TMDB…");metadataWorker.getQueue().clear();
-                try{metadataWorker.execute(()->{
+                choice[0]=null;locked.run();result.setText("Consultando o ID no TMDB…");
+                try{enqueueMetadata(()->{
                     TitleMetadata.ManualChoice found=null;try{found=metadata.probeManual(profile,query,requested,active);}catch(Exception ignored){}
                     final TitleMetadata.ManualChoice candidate=found;
                     handler.post(()->{if(!open.get()||isDestroyed())return;choice[0]=candidate;result.setText(candidate==null?"ID não confirmado ou serviço indisponível. Nenhum vínculo foi alterado.":candidate.label+"\nConfira se é a obra correta.");ready.run();});
@@ -975,14 +1008,14 @@ public class MainActivity extends Activity {
                 final TitleMetadata.ManualChoice selected=choice[0];
                 if(MetadataHealth.providerId(id.getText().toString())!=selected.id){choice[0]=null;confirm.setEnabled(false);result.setText("O ID mudou; consulte novamente.");return;}
                 locked.run();
-                try{metadataWorker.execute(()->{
+                try{enqueueMetadata(()->{
                     boolean success=false;try{success=metadata.saveManual(selected,active);}catch(Exception ignored){}
                     final boolean saved=success;handler.post(()->{if(!open.get()||isDestroyed())return;if(saved){dialog.dismiss();refresh.run();message("Vínculo TMDB confirmado.");}else{result.setText("Não foi possível salvar. Vínculo anterior preservado.");ready.run();}});
                 });}catch(RejectedExecutionException e){ready.run();}
             });
             remove.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Remover associação manual?").setMessage("O título volta à busca automática. A fonte de reprodução não será alterada.").setPositiveButton("Remover",(inner,w)->{
                 if(!admin()||!profile.equals(profileState.active))return;locked.run();
-                try{metadataWorker.execute(()->{boolean ok=true;try{metadata.removeManual(profile,query);}catch(Exception e){ok=false;}final boolean removed=ok;handler.post(()->{
+                try{enqueueMetadata(()->{boolean ok=true;try{metadata.removeManual(profile,query);}catch(Exception e){ok=false;}final boolean removed=ok;handler.post(()->{
                     if(!open.get()||isDestroyed())return;if(removed){dialog.dismiss();refresh.run();message("Busca automática restaurada.");}else{result.setText("Não foi possível remover o vínculo.");ready.run();}
                 });});}catch(RejectedExecutionException e){ready.run();}
             }).setNegativeButton("Cancelar",null).show());
@@ -1058,7 +1091,7 @@ public class MainActivity extends Activity {
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Capas e informações").setView(scroll).setPositiveButton("Validar e ativar",null).setNegativeButton("Fechar",null).setNeutralButton("Desativar e limpar",null).create();
         dialog.setOnDismissListener(d->{open.set(false);token.setText("");if(!isDestroyed()&&profile.equals(profileState.active))render();});
         Runnable loadCounts=()->{
-            try{metadataWorker.execute(()->{
+            try{enqueueMetadata(()->{
                 String summary;
                 try{
                     MetadataHealth.Coverage c=metadata.coverage(profile);long imported=BulkCatalog.countTitles(this,profile,null);
@@ -1080,9 +1113,8 @@ public class MainActivity extends Activity {
                 if(replace&&candidate==null){token.setError(MetadataHealth.State.INVALID_FORMAT.message);return;}
                 save.setEnabled(false);close.setEnabled(false);disable.setEnabled(false);check.setEnabled(false);dialog.setCancelable(false);dialog.setCanceledOnTouchOutside(false);
                 status.setText("Verificando conexão segura com TMDB…");token.setText("");
-                // Remove obsolete queued poster work; serialize provider requests and retain its rate limit.
-                metadataWorker.getQueue().clear();
-                try{metadataWorker.execute(()->{
+                // User actions take priority over queued poster cards; one worker retains the rate limit.
+                try{enqueueMetadata(()->{
                     MetadataHealth.State result=replace?metadata.verifyAndEnable(profile,candidate,()->open.get()&&metadataForeground&&!Thread.currentThread().isInterrupted()):metadata.checkSaved(profile);
                     handler.post(()->{
                         if(!open.get()||isDestroyed()||!profile.equals(profileState.active))return;
@@ -1096,7 +1128,7 @@ public class MainActivity extends Activity {
                 if(!profile.equals(profileState.active)||!admin())return;
                 save.setEnabled(false);close.setEnabled(false);disable.setEnabled(false);check.setEnabled(false);dialog.setCancelable(false);dialog.setCanceledOnTouchOutside(false);
                 metadata.disable(profile);metadataWorker.getQueue().clear();
-                try{metadataWorker.execute(()->{
+                try{enqueueMetadata(()->{
                     boolean ok=true;try{metadata.clear(profile);}catch(Exception e){ok=false;}
                     final boolean cleared=ok;handler.post(()->{
                         if(!open.get()||isDestroyed())return;
