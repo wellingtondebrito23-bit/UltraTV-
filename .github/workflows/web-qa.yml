@@ -1,0 +1,59 @@
+name: UltraCine Web QA
+on:
+  push:
+    branches: [qa/web-001]
+    paths:
+      - 'webapp/**'
+      - '.github/workflows/web-qa.yml'
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Obter runtime portátil oficial Python para Windows x64
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force build/web/runtime | Out-Null
+          $uri = "https://www.python.org/ftp/python/3.14.9/python-3.14.9-embed-amd64.zip"
+          Invoke-WebRequest -Uri $uri -OutFile build/python.zip -TimeoutSec 90
+          Expand-Archive build/python.zip build/web/runtime
+          $sig = Get-AuthenticodeSignature build/web/runtime/python.exe
+          if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Python Software Foundation') { throw "Python runtime signature verification failed: $($sig.Status)" }
+          & build/web/runtime/python.exe -c "import sys, sqlite3, ctypes, ssl; print(sys.version); print(sqlite3.sqlite_version); assert sys.version_info[:3]==(3,14,9)"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Obter HLS.js oficial (versão fixa) e licença
+        shell: pwsh
+        run: |
+          npm install --prefix build/vendor hls.js@1.6.15 --ignore-scripts --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force build/web/web/assets | Out-Null
+          Copy-Item build/vendor/node_modules/hls.js/dist/hls.min.js build/web/web/assets/
+          Copy-Item build/vendor/node_modules/hls.js/LICENSE build/web/HLS-LICENSE.txt
+          Copy-Item build/vendor/package-lock.json build/web/HLS-package-lock.json
+      - name: Montar pacote genérico (sem acervo)
+        shell: pwsh
+        run: |
+          Copy-Item webapp/server.py,webapp/Abrir-UltraCine-Web.cmd,webapp/LEIA-ME.md build/web/
+          Copy-Item webapp/web/index.html,webapp/web/style.css,webapp/web/app.js build/web/web/
+          Copy-Item webapp/tests build/web/ -Recurse
+          if (Test-Path build/web/catalog.ucatalog) { throw "Private catalog not permitted" }
+      - name: Testar runtime Windows, DPAPI e servidor com fixture sintética
+        shell: pwsh
+        run: |
+          & build/web/runtime/python.exe build/web/tests/test_web.py 2>&1 | Tee-Object -FilePath build/web/QA-testes.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Conferir hashes do pacote genérico
+        shell: pwsh
+        run: |
+          Get-ChildItem build/web -Recurse -File | ForEach-Object { '{0}  {1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash, $_.FullName.Substring((Resolve-Path build/web).Path.Length+1) } | Set-Content -Encoding utf8 build/files-sha256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: UltraCine-Web-Windows-Portable-QA
+          path: |
+            build/web/
+            build/files-sha256.txt
+          if-no-files-found: error
+          retention-days: 7
