@@ -1,0 +1,33 @@
+name: UltraCine Windows Automatic Installer QA
+on:
+  push:
+    branches: [qa/windows-001]
+    paths:
+      - 'installer/**'
+      - '.github/workflows/windows-installer-qa.yml'
+permissions:
+  contents: read
+jobs:
+  installer:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile native Windows launcher
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force build/installer | Out-Null
+          $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          & $csc /nologo /target:winexe /platform:x64 /optimize+ /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Core.dll /r:System.IO.Compression.dll /out:build/installer/UltraCine-Setup-Stub.exe installer/Installer.cs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Test installation and shortcuts with synthetic payload
+        shell: pwsh
+        run: ./installer/test.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: UltraCine-Windows-Installer-Stub-QA
+          path: |
+            build/installer/UltraCine-Setup-Stub.exe
+            build/installer/installer-tests.json
+          if-no-files-found: error
+          retention-days: 7
