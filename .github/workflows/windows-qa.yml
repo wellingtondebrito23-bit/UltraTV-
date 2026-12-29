@@ -27,14 +27,13 @@ jobs:
         run: |
           python windows/tests/fixture.py build/qa
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          ffmpeg -hide_banner -loglevel error -f lavfi -i "testsrc2=size=320x180:rate=25" -t 5 -c:v libx264 -pix_fmt yuv420p -an -y build/qa/test.mp4
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (!(Test-Path build/qa/test.avi)) { throw "Vídeo sintético ausente" }
       - name: Testar catálogo, DPAPI, correspondência e reprodução LibVLC
         shell: pwsh
         run: |
           $app = (Resolve-Path build/windows/UltraCine.exe).Path
           $fixture = (Resolve-Path build/qa/catalog.ucatalog).Path
-          $video = (Resolve-Path build/qa/test.mp4).Path
+          $video = (Resolve-Path build/qa/test.avi).Path
           $report = "$PWD/build/qa/result.json"
           $p = Start-Process -FilePath $app -ArgumentList @('--self-test', ('"' + $fixture + '"'), ('"' + $video + '"'), ('"' + $report + '"')) -Wait -PassThru
           if (!(Test-Path $report)) { throw "Relatório de teste ausente" }

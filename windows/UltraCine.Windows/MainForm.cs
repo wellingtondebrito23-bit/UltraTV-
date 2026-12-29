@@ -10,7 +10,7 @@ internal static class Theme
 }
 internal sealed class MainForm : Form
 {
-    readonly string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"UltraCine","Windows");
+    readonly string root;
     readonly Catalog catalog;
     readonly TokenStore token;
     Metadata? metadata;
@@ -28,8 +28,10 @@ internal sealed class MainForm : Form
     readonly Dictionary<string,Button> tabs=new();
     string category="Início";int page;
     CancellationTokenSource? request;bool closing;long generation;
-    public MainForm()
+    internal bool CatalogUiReady=>cards.Controls.Count>0&&summary.Text.Contains("títulos no catálogo");
+    public MainForm(string? localRoot=null)
     {
+        root=localRoot??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"UltraCine","Windows");
         Directory.CreateDirectory(root);catalog=new Catalog(Path.Combine(root,"catalog.sqlite"));token=new TokenStore(Path.Combine(root,"tmdb.dpapi"));
         Text="UltraCine para Windows · 1.0 QA";StartPosition=FormStartPosition.CenterScreen;MinimumSize=new Size(850,620);Size=new Size(1250,820);
         BackColor=Theme.Background;ForeColor=Theme.Text;Font=new Font("Segoe UI",10);

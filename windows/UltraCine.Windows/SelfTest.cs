@@ -39,6 +39,14 @@ internal static class SelfTest
             while(DateTime.UtcNow<deadline){if(player.Time>=700&&player.Length>1000){advanced=true;break;}Thread.Sleep(100);}
             Check(advanced,"Decodificação local com avanço de posição");
             player.Stop();
+            ApplicationConfiguration.Initialize();
+            using(var form=new MainForm(dir))
+            {
+                form.Show();var uiDeadline=DateTime.UtcNow.AddSeconds(10);
+                while(!form.CatalogUiReady&&DateTime.UtcNow<uiDeadline){Application.DoEvents();Thread.Sleep(30);}
+                Check(form.Visible&&form.CatalogUiReady,"Janela nativa e catálogo carregados");
+                form.Close();Application.DoEvents();
+            }
         }
         catch(Exception e){failure=e.GetType().Name+": "+e.Message;}
         finally{try{Directory.Delete(dir,true);}catch{}}
