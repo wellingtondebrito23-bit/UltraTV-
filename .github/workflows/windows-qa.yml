@@ -53,6 +53,27 @@ jobs:
           path: build/windows/
           if-no-files-found: error
           retention-days: 7
+      - name: Preparar módulo de extração 7-Zip opcional
+        shell: pwsh
+        run: |
+          $seven = "C:\Program Files\7-Zip"
+          $module = Join-Path $seven "7z.sfx"
+          if (Test-Path $module) {
+            New-Item -ItemType Directory -Force build/sfx | Out-Null
+            Copy-Item $module build/sfx/7z.sfx
+            Get-ChildItem $seven -File | Where-Object {$_.Name -match '^(license|copying|readme)\.'} | Copy-Item -Destination build/sfx
+            $sevenExe = Join-Path $seven "7z.exe"
+            & $sevenExe a -t7z "-sfx$module" "$PWD/build/qa/sfx-test.exe" "$PWD/build/qa/result.json"
+            if ($LASTEXITCODE -ne 0) { throw "Módulo SFX não validado" }
+            & $sevenExe t "$PWD/build/qa/sfx-test.exe"
+            if ($LASTEXITCODE -ne 0) { throw "SFX de teste inválido" }
+          } else { Write-Host "Módulo SFX opcional ausente; pacote portátil disponível." }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: UltraCine-Windows-SFX
+          path: build/sfx/
+          if-no-files-found: warn
+          retention-days: 7
       - uses: actions/upload-artifact@v4
         if: always()
         with:

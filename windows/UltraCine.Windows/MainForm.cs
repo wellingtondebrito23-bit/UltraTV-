@@ -146,7 +146,7 @@ internal sealed class MainForm : Form
         var heading=Theme.Label(title.Name,20,true);heading.MaximumSize=new Size(Math.Max(420,infoPanel.Width-235),0);
         var description=Theme.Label("Buscando informações...",12);description.MaximumSize=new Size(Math.Max(390,infoPanel.Width-255),0);
         var actions=new FlowLayoutPanel{AutoSize=true,WrapContents=true};
-        var refresh=Theme.Button("Atualizar capa e informações"),manual=Theme.Button("Vincular ID TMDB"),favorite=Theme.Button(state.Favorites.Contains(title.Id)?"★ Favorito":"☆ Favoritar");
+        var refresh=Theme.Button("Atualizar capa e informações");var manual=Theme.Button("Vincular ID TMDB");var favorite=Theme.Button(state.Favorites.Contains(title.Id)?"★ Favorito":"☆ Favoritar");
         favorite.Click+=(_,_)=>{if(!state.Favorites.Add(title.Id))state.Favorites.Remove(title.Id);favorite.Text=state.Favorites.Contains(title.Id)?"★ Favorito":"☆ Favoritar";SaveState();};
         actions.Controls.Add(refresh);actions.Controls.Add(manual);actions.Controls.Add(favorite);
         right.Controls.Add(heading);right.Controls.Add(description);right.Controls.Add(actions);infoPanel.Controls.Add(poster,0,0);infoPanel.Controls.Add(right,1,0);view.Controls.Add(infoPanel);
