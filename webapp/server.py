@@ -1,6 +1,7 @@
 """UltraCine Web: loopback-only private library. Python standard library."""
 from __future__ import annotations
 import argparse, base64, ctypes, hashlib, hmac, http.cookies, json, mimetypes, os, pathlib, re, secrets, sqlite3, sys, threading, time, unicodedata, urllib.error, urllib.parse, urllib.request, webbrowser, zipfile, shutil
+from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 ROOT=pathlib.Path(__file__).resolve().parent
 WEB=ROOT/'web'
@@ -238,7 +239,7 @@ class Library:
                 if isinstance(v,dict) and v.get('SourceId'):self.state['recent'][str(k)]={'source':v['SourceId'],'position':(v.get('Position',0) or 0)/1000,'duration':(v.get('Duration',0) or 0)/1000,'updated':v.get('Updated',0)}
             write_json(self.file,self.state)
         self.tmdb=TMDB(self.data,self.native,desktop,fetch)
-        with self.connect() as c:
+        with closing(self.connect()) as c:
             self.counts={r[0]:r[1] for r in c.execute('SELECT category,count(*) FROM titles GROUP BY category')}
             self.sources=c.execute('SELECT count(*) FROM items').fetchone()[0]
     def connect(self):
@@ -248,7 +249,7 @@ class Library:
     def title(r):
         return {'id':r['id'],'category':r['category'],'group':r['group_name'],'name':r['title'],'episodes':r['episode_count'],'seasons':r['season_count']}
     def one(self,tid):
-        with self.connect() as c:r=c.execute('SELECT * FROM titles WHERE id=?',(tid,)).fetchone()
+        with closing(self.connect()) as c:r=c.execute('SELECT * FROM titles WHERE id=?',(tid,)).fetchone()
         return self.title(r) if r else None
     def list(self,category,q,page):
         where=[];args=[]
@@ -267,7 +268,7 @@ class Library:
                 where.append("title LIKE ? ESCAPE '\\'")
                 args+=['%'+safe(q)+'%']
         clause=' WHERE '+' AND '.join(where) if where else ''
-        with self.connect() as c:
+        with closing(self.connect()) as c:
             total=c.execute('SELECT count(*) FROM titles'+clause,args).fetchone()[0]
             rows=[self.title(r) for r in c.execute('SELECT * FROM titles'+clause+' ORDER BY sort_key,id LIMIT 24 OFFSET ?',args+[page*24])]
         with self.lock:
@@ -277,13 +278,13 @@ class Library:
     def detail(self,tid):
         row=self.one(tid)
         if not row:return None
-        with self.connect() as c:items=c.execute('SELECT id,name,season,episode,url FROM items WHERE title_id=? ORDER BY season,episode,id LIMIT 10000',(tid,)).fetchall()
+        with closing(self.connect()) as c:items=c.execute('SELECT id,name,season,episode,url FROM items WHERE title_id=? ORDER BY season,episode,id LIMIT 10000',(tid,)).fetchall()
         row['sources']=[{'id':r['id'],'name':r['name'],'season':r['season'],'episode':r['episode']} for r in items if safe_url(r['url'])]
         row['meta']=self.tmdb.cached(tid)
         with self.lock:row['favorite']=tid in self.state.get('favorites',[]);row['recent']=self.state.get('recent',{}).get(str(tid));row['intro']=self.state.get('intro',{}).get(str(tid))
         return row
     def source(self,tid,sid):
-        with self.connect() as c:r=c.execute('SELECT url FROM items WHERE title_id=? AND id=?',(tid,sid)).fetchone()
+        with closing(self.connect()) as c:r=c.execute('SELECT url FROM items WHERE title_id=? AND id=?',(tid,sid)).fetchone()
         return r[0] if r and safe_url(r[0]) else None
     def change(self,action,data):
         tid=int(data.get('title',0))
@@ -319,12 +320,12 @@ def prepare_db(archive,profile,desktop,use_desktop=True):
                     infos=z.infolist()
                     if len(infos)!=1 or infos[0].filename!='catalog.sqlite' or not 4096<=infos[0].file_size<=MAX_DB:raise ValueError('Catálogo incompatível.')
                     with z.open(infos[0]) as src,tmp.open('wb') as out:shutil.copyfileobj(src,out,1024*1024)
-                with sqlite3.connect(tmp.resolve().as_uri()+'?mode=ro',uri=True) as c:
+                with closing(sqlite3.connect(tmp.resolve().as_uri()+'?mode=ro',uri=True)) as c:
                     if c.execute('PRAGMA quick_check').fetchone()[0]!='ok':raise ValueError('Catálogo inválido.')
                 os.replace(tmp,p)
             finally:tmp.unlink(missing_ok=True)
     if p.stat().st_size>MAX_DB:raise ValueError('Catálogo grande demais.')
-    with sqlite3.connect(p.resolve().as_uri()+'?mode=ro',uri=True) as c:
+    with closing(sqlite3.connect(p.resolve().as_uri()+'?mode=ro',uri=True)) as c:
         c.execute('PRAGMA trusted_schema=OFF')
         c.execute('SELECT id,title,category,group_name,sort_key,episode_count,season_count FROM titles LIMIT 1')
         c.execute('SELECT id,title_id,name,season,episode,url FROM items LIMIT 1')

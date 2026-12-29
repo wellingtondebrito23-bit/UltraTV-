@@ -1,12 +1,14 @@
 import hashlib, http.client, json, os, pathlib, sqlite3, sys, tempfile, threading, unittest, zipfile
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]))
 import server
+from contextlib import closing
 def fixture(root):
     p=root/'fixture.sqlite'
-    with sqlite3.connect(p) as c:
+    with closing(sqlite3.connect(p)) as c:
         c.executescript('CREATE TABLE titles(id INTEGER PRIMARY KEY,category TEXT,group_name TEXT,title TEXT,sort_key TEXT,episode_count INTEGER,season_count INTEGER);CREATE TABLE items(id INTEGER PRIMARY KEY,title_id INTEGER,name TEXT,season INTEGER,episode INTEGER,url TEXT);CREATE TABLE meta(key TEXT,value TEXT);')
         c.executemany('INSERT INTO titles VALUES(?,?,?,?,?,?,?)',[(1,'Filmes','Drama','Aurora QA (L) (2021)','aurora qa l 2021',1,0),(2,'Séries','Aventura','Horizonte QA','horizonte qa',2,1),(3,'Animes','Animação','Vento QA','vento qa',1,0)])
         c.executemany('INSERT INTO items VALUES(?,?,?,?,?,?)',[(1,1,'Fonte de teste',0,0,'https://example.invalid/video.mp4'),(2,2,'Episódio de teste',1,1,'https://example.invalid/episode1.mp4'),(3,2,'Episódio de teste',1,2,'https://example.invalid/episode2.mp4'),(4,3,'Fonte de teste',0,0,'file:///private')])
+        c.commit()
     archive=root/'fixture.ucatalog'
     with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as z:z.write(p,'catalog.sqlite')
     return archive
