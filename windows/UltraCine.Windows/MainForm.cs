@@ -33,7 +33,7 @@ internal sealed class MainForm : Form
     {
         root=localRoot??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"UltraCine","Windows");
         Directory.CreateDirectory(root);catalog=new Catalog(Path.Combine(root,"catalog.sqlite"));token=new TokenStore(Path.Combine(root,"tmdb.dpapi"));
-        Text="UltraCine para Windows · 1.0 QA";StartPosition=FormStartPosition.CenterScreen;MinimumSize=new Size(850,620);Size=new Size(1250,820);
+        Text="UltraCine para Windows · 1.0 QA2";StartPosition=FormStartPosition.CenterScreen;MinimumSize=new Size(850,620);Size=new Size(1250,820);
         BackColor=Theme.Background;ForeColor=Theme.Text;Font=new Font("Segoe UI",10);
         var top=new FlowLayoutPanel{Dock=DockStyle.Top,Height=64,WrapContents=false,AutoScroll=true,BackColor=Theme.Surface,Padding=new Padding(16,9,0,0)};
         var logo=Theme.Label("▶  UltraCine",21,true);logo.ForeColor=Theme.Accent;logo.Margin=new Padding(0,4,20,2);top.Controls.Add(logo);top.Controls.Add(search);
@@ -106,8 +106,10 @@ internal sealed class MainForm : Form
                 var placeholder=new Label{Text=title.Name,BackColor=Theme.Panel,ForeColor=Theme.Muted,Font=new Font("Segoe UI",13,FontStyle.Bold),TextAlign=ContentAlignment.MiddleCenter,Padding=new Padding(8),Dock=DockStyle.Fill,AutoEllipsis=true};
                 pic.Controls.Add(placeholder);panel.Controls.Add(pic);panel.Controls.Add(label);cards.Controls.Add(panel);
                 panel.Click+=(_,_)=>ShowDetails(title);pic.Click+=(_,_)=>ShowDetails(title);placeholder.Click+=(_,_)=>ShowDetails(title);label.Click+=(_,_)=>ShowDetails(title);
-                var known=metadata?.Cached(title.Id);if(known?.PosterPath!=null&&SetImage(pic,known.PosterPath))placeholder.Visible=false;
-                else pending.Add((title,pic,placeholder));
+                int manualId=state.MetadataLinks.GetValueOrDefault(title.Id);
+                var known=metadata?.Cached(title.Id,manualId);bool displayed=known?.PosterPath!=null&&SetImage(pic,known.PosterPath);
+                if(displayed)placeholder.Visible=false;
+                if(Metadata.Eligible(title)&&(!displayed||metadata?.NeedsRefresh(title,manualId)==true))pending.Add((title,pic,placeholder));
                 pic.Disposed+=(_,_)=>pic.Image?.Dispose();
             }
             // Load only the current visible page, sequentially; detail navigation cancels pending requests.
@@ -117,8 +119,13 @@ internal sealed class MainForm : Form
                 foreach(var (title,pic,fallback) in pending)
                 {
                     if(!Active(id,ct))break;
+                    if(!service.CanQuery){summary.Text+=" · "+service.ConnectionNotice;break;}
                     var info=await service.Lookup(title,false,state.MetadataLinks.GetValueOrDefault(title.Id),ct);
-                    if(Active(id,ct)&&!pic.IsDisposed&&info.PosterPath!=null&&SetImage(pic,info.PosterPath))fallback.Visible=false;
+                    if(Active(id,ct)&&!pic.IsDisposed)
+                    {
+                        if(info.PosterPath!=null&&SetImage(pic,info.PosterPath))fallback.Visible=false;
+                        else if(info.Id==0){var previous=pic.Image;pic.Image=null;previous?.Dispose();fallback.Visible=true;}
+                    }
                 }
             }
         }
@@ -146,13 +153,18 @@ internal sealed class MainForm : Form
         var poster=new PictureBox{Dock=DockStyle.Fill,SizeMode=PictureBoxSizeMode.Zoom,BackColor=Theme.Panel};poster.Disposed+=(_,_)=>poster.Image?.Dispose();
         var right=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoScroll=true,Padding=new Padding(16,6,12,0)};
         var heading=Theme.Label(title.Name,20,true);heading.MaximumSize=new Size(Math.Max(420,infoPanel.Width-235),0);
+        var facts=Theme.Label("",11);facts.ForeColor=Theme.Accent;facts.MaximumSize=new Size(Math.Max(390,infoPanel.Width-255),0);
         var description=Theme.Label("Buscando informações...",12);description.MaximumSize=new Size(Math.Max(390,infoPanel.Width-255),0);
         var actions=new FlowLayoutPanel{AutoSize=true,WrapContents=true};
         var refresh=Theme.Button("Atualizar capa e informações");var manual=Theme.Button("Vincular ID TMDB");var favorite=Theme.Button(state.Favorites.Contains(title.Id)?"★ Favorito":"☆ Favoritar");
         favorite.Click+=(_,_)=>{if(!state.Favorites.Add(title.Id))state.Favorites.Remove(title.Id);favorite.Text=state.Favorites.Contains(title.Id)?"★ Favorito":"☆ Favoritar";SaveState();};
         actions.Controls.Add(refresh);actions.Controls.Add(manual);actions.Controls.Add(favorite);
-        right.Controls.Add(heading);right.Controls.Add(description);right.Controls.Add(actions);infoPanel.Controls.Add(poster,0,0);infoPanel.Controls.Add(right,1,0);view.Controls.Add(infoPanel);
-        void ShowMeta(MetaInfo item){if(!Active(id,ct)||poster.IsDisposed)return;description.Text=item.Description+(item.Notice!=""?"\n"+item.Notice:"");if(item.PosterPath!=null)SetImage(poster,item.PosterPath);}
+        right.Controls.Add(heading);right.Controls.Add(facts);right.Controls.Add(description);right.Controls.Add(actions);infoPanel.Controls.Add(poster,0,0);infoPanel.Controls.Add(right,1,0);view.Controls.Add(infoPanel);
+        void ShowMeta(MetaInfo item){if(!Active(id,ct)||poster.IsDisposed)return;
+            facts.Text=item.Facts??"";description.Text=item.Description+(item.Notice!=""?"\n"+item.Notice:"");
+            if(item.PosterPath!=null)SetImage(poster,item.PosterPath);
+            else if(item.Id==0){var previous=poster.Image;poster.Image=null;previous?.Dispose();}
+        }
         async Task Reload(bool force)
         {
             if(metadata==null)return;refresh.Enabled=false;
@@ -200,7 +212,7 @@ internal sealed class MainForm : Form
             {
                 int ix=rows.FindIndex(x=>x.Id==saved.SourceId);if(ix>=0){resume.Visible=true;resume.Click+=(_,_)=>OpenPlayer(title,rows,ix);}
             }
-            var cached=metadata?.Cached(title.Id);if(cached!=null)ShowMeta(cached);
+            var cached=metadata?.Cached(title.Id,state.MetadataLinks.GetValueOrDefault(title.Id));if(cached!=null)ShowMeta(cached);
             await Reload(false);
         }catch(OperationCanceledException){}catch{if(Active(id,ct))description.Text="Detalhes indisponíveis. Volte e tente novamente.";}
     }
@@ -235,19 +247,73 @@ internal sealed class MainForm : Form
         form.Controls.Add(input);form.Controls.Add(help);form.Controls.Add(ok);
         return form.ShowDialog(this)==DialogResult.OK?input.Text.Trim():null;
     }
+    async Task ShowCoverage(Form owner)
+    {
+        var service=metadata;if(service==null)return;
+        var links=new Dictionary<long,int>(state.MetadataLinks);
+        using var dialog=new Form{Text="Diagnóstico de metadados · UltraCine",Size=new Size(900,490),StartPosition=FormStartPosition.CenterParent,BackColor=Theme.Surface,ForeColor=Theme.Text};
+        var headline=Theme.Label("Verificando o catálogo e as capas já baixadas...",15,true);headline.Dock=DockStyle.Top;headline.Padding=new Padding(12);
+        var notes=Theme.Label("Esta auditoria é local: não faz buscas em massa nem transmite URLs ou credenciais. Pendentes serão consultados ao navegar pelo catálogo.",10);notes.Dock=DockStyle.Bottom;notes.MaximumSize=new Size(840,0);notes.Padding=new Padding(12);
+        var grid=new DataGridView{Dock=DockStyle.Fill,ReadOnly=true,AllowUserToAddRows=false,AllowUserToDeleteRows=false,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.DisplayedCells,BackgroundColor=Theme.Panel,RowHeadersVisible=false};
+        var export=Theme.Button("Salvar relatório de cobertura (JSON)",true);export.Dock=DockStyle.Bottom;export.Enabled=false;
+        dialog.Controls.Add(grid);dialog.Controls.Add(notes);dialog.Controls.Add(export);dialog.Controls.Add(headline);
+        List<CoverageRow>? rows=null;
+        dialog.Shown+=async(_,_)=>{
+            try
+            {
+                rows=await Task.Run(()=>service.Coverage(catalog.AllTitles(),links));
+                if(dialog.IsDisposed)return;
+                headline.Text=$"{rows.Sum(x=>x.Total):N0} títulos verificados · {rows.Sum(x=>x.Covers):N0} capas válidas no cache · {rows.Sum(x=>x.Pending):N0} pendentes";
+                foreach(string column in new[]{"Categoria","Total","Elegíveis","Vinculados","Capas válidas","Sinopses","Parciais","Sem correspondência","Pendentes","Capas danificadas"})grid.Columns.Add(column,column);
+                foreach(var x in rows)grid.Rows.Add(x.Category,x.Total,x.Eligible,x.Matched,x.Covers,x.Synopses,x.Partial,x.Unresolved,x.Pending,x.DamagedCovers);
+                export.Enabled=true;
+            }
+            catch{if(!dialog.IsDisposed)headline.Text="Não foi possível verificar o cache local.";}
+        };
+        export.Click+=(_,_)=>{
+            if(rows==null)return;
+            using var file=new SaveFileDialog{FileName="UltraCine-Cobertura-TMDB.json",Filter="Relatório JSON|*.json"};
+            if(file.ShowDialog(dialog)==DialogResult.OK)try{
+                File.WriteAllText(file.FileName,System.Text.Json.JsonSerializer.Serialize(new{version="1.0-QA2",generatedUtc=DateTime.UtcNow,credentialPresent=service.Enabled,categories=rows},new System.Text.Json.JsonSerializerOptions{WriteIndented=true}));MessageBox.Show(dialog,"Relatório salvo, sem token, nomes de títulos ou URLs.");
+            }catch{MessageBox.Show(dialog,"Não foi possível salvar o relatório.");}
+        };
+        dialog.ShowDialog(owner);
+        await Task.CompletedTask;
+    }
     void Settings()
     {
-        using var form=new Form{Text="Configurações · UltraCine",Size=new Size(600,390),StartPosition=FormStartPosition.CenterParent,BackColor=Theme.Surface,ForeColor=Theme.Text};
+        request?.Cancel();debounce.Stop();
+        using var form=new Form{Text="Configurações · UltraCine",Size=new Size(660,530),StartPosition=FormStartPosition.CenterParent,BackColor=Theme.Surface,ForeColor=Theme.Text};
         var p=new FlowLayoutPanel{Dock=DockStyle.Fill,WrapContents=false,FlowDirection=FlowDirection.TopDown,AutoScroll=true,Padding=new Padding(18)};
         var intro=Theme.Label("Biblioteca e metadados",19,true);p.Controls.Add(intro);
         var status=Theme.Label("TMDB: "+(token.Read()!=null?"credencial protegida no Windows":"não ativado"),11);p.Controls.Add(status);
         var import=Theme.Button("Importar catálogo");import.Click+=(_,_)=>{form.Close();ChooseImport();};p.Controls.Add(import);
         var tmdb=Theme.Button("Validar e ativar TMDB");tmdb.Click+=async(_,_)=>{string? candidate=Ask("Credencial TMDB","Cole seu token de leitura (não compartilhe no chat).",true);if(candidate==null)return;
-            tmdb.Enabled=false;try{using var service=new Metadata(token,Path.Combine(root,"validation-cache"));using var cts=new CancellationTokenSource(TimeSpan.FromSeconds(25));bool valid=await service.Activate(candidate,cts.Token);status.Text=valid?"TMDB: credencial validada e protegida.":"Credencial inválida; anterior preservada.";}catch{status.Text="Não foi possível validar; credencial anterior preservada.";}finally{if(!form.IsDisposed)tmdb.Enabled=true;}};
+            tmdb.Enabled=false;try{using var temporary=metadata==null?new Metadata(token,Path.Combine(root,"validation-cache")):null;var service=metadata??temporary!;using var cts=new CancellationTokenSource(TimeSpan.FromSeconds(25));bool valid=await service.Activate(candidate,cts.Token);if(valid)metadata?.ResetSession();if(!form.IsDisposed)status.Text=valid?"TMDB: credencial validada e protegida.":"Credencial inválida; anterior preservada.";}catch{status.Text="Não foi possível validar; credencial anterior preservada.";}finally{if(!form.IsDisposed)tmdb.Enabled=true;}};
         p.Controls.Add(tmdb);
-        var clear=Theme.Button("Desativar TMDB");clear.Click+=(_,_)=>{token.Clear();status.Text="TMDB: desativado";};p.Controls.Add(clear);
+        var validate=Theme.Button("Testar conexão TMDB existente");validate.Click+=async(_,_)=>{
+            if(metadata?.Enabled!=true){status.Text="TMDB: não ativado";return;}
+            validate.Enabled=false;status.Text="TMDB: testando...";
+            try{using var cts=new CancellationTokenSource(TimeSpan.FromSeconds(25));bool ok=await metadata!.ValidateExisting(cts.Token);if(!form.IsDisposed)status.Text=ok?"TMDB: conexão real validada.":"TMDB: resposta inválida.";}
+            catch{if(!form.IsDisposed)status.Text="TMDB: não foi possível validar; confira a conexão e a credencial.";}
+            finally{if(!form.IsDisposed)validate.Enabled=true;}
+        };p.Controls.Add(validate);
+        var audit=Theme.Button("Verificar todas as capas e informações (cache local)");audit.Click+=async(_,_)=>{
+            if(metadata==null||!catalog.Ready){MessageBox.Show(form,"Importe o catálogo primeiro.");return;}
+            audit.Enabled=false;
+            try{await ShowCoverage(form);}
+            catch{if(!form.IsDisposed)MessageBox.Show(form,"Não foi possível gerar o relatório local.");}
+            finally{if(!form.IsDisposed)audit.Enabled=true;}
+        };p.Controls.Add(audit);
+        var clear=Theme.Button("Desativar TMDB");clear.Click+=(_,_)=>{token.Clear();metadata?.ResetSession();status.Text="TMDB: desativado";};p.Controls.Add(clear);
         var url=Theme.Button("Abrir painel TMDB");url.Click+=(_,_)=>{try{Process.Start(new ProcessStartInfo("https://www.themoviedb.org/settings/api"){UseShellExecute=true});}catch{}};p.Controls.Add(url);
-        var attribution=Theme.Label("Dados e imagens: TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.\nPlayer: LibVLC / LibVLCSharp.",10);attribution.ForeColor=Theme.Muted;attribution.MaximumSize=new Size(520,0);p.Controls.Add(attribution);
+        var logoPath=Path.Combine(AppContext.BaseDirectory,"tmdb-credit.png");
+        if(File.Exists(logoPath))
+        {
+            var logo=new PictureBox{Width=145,Height=45,SizeMode=PictureBoxSizeMode.Zoom,BackColor=Theme.Surface};
+            if(SetImage(logo,logoPath)){logo.Disposed+=(_,_)=>logo.Image?.Dispose();p.Controls.Add(logo);}else logo.Dispose();
+        }
+        var attribution=Theme.Label("Sobre / Créditos\nDados e imagens: The Movie Database (TMDB).\nThis product uses the TMDB API but is not endorsed or certified by TMDB.\nPlayer: LibVLC / LibVLCSharp.",10);attribution.ForeColor=Theme.Muted;attribution.MaximumSize=new Size(520,0);p.Controls.Add(attribution);
         form.Controls.Add(p);form.ShowDialog(this);ShowCatalog();
     }
 }

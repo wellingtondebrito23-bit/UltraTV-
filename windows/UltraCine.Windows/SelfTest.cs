@@ -32,6 +32,52 @@ internal static class SelfTest
             Check(Metadata.Match(q with{Year=""},new[]{page}).Id==0,"Homônimos rejeitados");
             Check(Metadata.Match(q,new[]{Parse("""{"page":1,"total_pages":2,"results":[]}""")}).Id==0,"Paginações incompletas rejeitadas");
             Check(!Metadata.ValidToken("bad")&&Metadata.ValidToken(fake),"Formato da credencial");
+            Check(cat.AllTitles().Count==3,"Auditoria lê todos os títulos");
+            Check(Metadata.Query(new(9,"Filmes","","[DUB] Aurora QA (L) (2021) (HDR)",1,0))==new MovieQuery("Aurora QA","2021",false),"Limpeza de qualificadores em múltiplas posições");
+            Check(Metadata.Query(new(10,"Animes","","Aurora QA S01E03",1,0))==new MovieQuery("Aurora QA","",true),"Anime sem temporada e marcador episódico");
+            Check(Metadata.Query(new(11,"Filmes","","Aurora 2049",1,0)).Title=="Aurora 2049","Números significativos preservados");
+            Check(!Metadata.Eligible(new(12,"Filmes","","https://example.invalid/media",1,0))&&!Metadata.Eligible(new(13,"TV ao vivo","","Canal QA",1,0)),"Títulos impróprios e categorias não TMDB bloqueados");
+            var fallbackImages=Parse("""{"posters":[{"file_path":"/en.jpg","iso_639_1":"en","width":300,"vote_count":99},{"file_path":"/pt.jpg","iso_639_1":"pt","width":300,"vote_count":1},{"file_path":"https://evil.invalid/a.jpg","iso_639_1":"pt","width":400,"vote_count":999}]}""");
+            Check(Metadata.SelectPoster(fallbackImages)=="/pt.jpg","Capa da própria obra prioriza português e rejeita URL externa");
+            var provider=new MetadataFixture();using(var meta=new Metadata(token,Path.Combine(dir,"metadata-qa"),provider))
+            {
+                token.Save(fake);
+                Check(meta.ValidateExisting(CancellationToken.None).GetAwaiter().GetResult(),"Validação da credencial existente sem substituição");
+                var title=new TitleRow(101,"Filmes","","Aurora QA (L) (2021)",1,0);
+                var result=meta.Lookup(title,false,0,CancellationToken.None).GetAwaiter().GetResult();
+                Check(result.Id==11&&result.HasSynopsis&&result.PosterPath!=null&&Metadata.PosterUsable(result.PosterPath)&&result.Description.Contains("Synthetic English")&&result.Notice.Contains("inglês")&&result.Facts.Contains("Drama")&&result.Facts.Contains("90 min"),"Busca EN, sinopse alternativa, imagens da obra e fatos");
+                int previous=provider.Calls;var hit=meta.Lookup(title,false,0,CancellationToken.None).GetAwaiter().GetResult();
+                Check(hit.Id==11&&provider.Calls==previous,"Cache positivo evita novas requisições");
+                var missing=new TitleRow(102,"Filmes","","Ausente QA",1,0);
+                Check(meta.Lookup(missing,false,0,CancellationToken.None).GetAwaiter().GetResult().Status=="unmatched","Ausente identificado sem associação falsa");
+                previous=provider.Calls;meta.Lookup(missing,false,0,CancellationToken.None).GetAwaiter().GetResult();
+                Check(provider.Calls==previous,"Cache negativo evita buscas repetidas");
+                var ambiguous=new TitleRow(103,"Filmes","","Homônimo QA",1,0);
+                Check(meta.Lookup(ambiguous,false,0,CancellationToken.None).GetAwaiter().GetResult().Status=="ambiguous","Homônimo mantém revisão manual");
+                Check(meta.Cached(title.Id,999)==null,"Vínculo manual diferente não reutiliza capa errada");
+                var pending=new TitleRow(104,"Filmes","","Pendente QA",1,0);
+                var coverage=meta.Coverage(new[]{title,missing,ambiguous,pending},new Dictionary<long,int>()).Single();
+                Check(coverage.Total==4&&coverage.Matched==1&&coverage.Covers==1&&coverage.Synopses==1&&coverage.Unresolved==2&&coverage.Pending==1,"Diagnóstico de todos os títulos separa coberturas, ausentes e pendentes");
+                File.WriteAllBytes(result.PosterPath!,new byte[]{1,2,3,4});
+                coverage=meta.Coverage(new[]{title},new Dictionary<long,int>()).Single();
+                Check(coverage.Covers==0&&coverage.DamagedCovers==1&&meta.NeedsRefresh(title),"Diagnóstico detecta imagem corrompida");
+                var repaired=meta.Lookup(title,false,0,CancellationToken.None).GetAwaiter().GetResult();
+                Check(repaired.PosterPath!=null&&Metadata.PosterUsable(repaired.PosterPath),"Capa corrompida é reparada ao navegar");
+                provider.Limit=true;previous=provider.Calls;meta.Lookup(pending,true,0,CancellationToken.None).GetAwaiter().GetResult();
+                Check(!meta.CanQuery&&provider.Calls==previous+1,"HTTP 429 pausa as consultas");
+                previous=provider.Calls;meta.Lookup(pending,true,0,CancellationToken.None).GetAwaiter().GetResult();
+                Check(provider.Calls==previous,"Fila respeita a pausa do provedor");
+                Check(token.Read()==fake,"Falhas de rede preservam credencial DPAPI");
+            }
+            var authFixture=new MetadataFixture{Reject=true};using(var auth=new Metadata(token,Path.Combine(dir,"auth-qa"),authFixture))
+            {
+                var candidate=new TitleRow(105,"Filmes","","Aurora QA",1,0);
+                auth.Lookup(candidate,false,0,CancellationToken.None).GetAwaiter().GetResult();
+                Check(!auth.CanQuery&&authFixture.Calls==1&&token.Read()==fake,"HTTP 401 interrompe a fila sem apagar a credencial");
+                auth.Lookup(candidate,true,0,CancellationToken.None).GetAwaiter().GetResult();
+                Check(authFixture.Calls==1,"Credencial rejeitada não gera novas consultas automáticas");
+            }
+            token.Clear();
             Core.Initialize();using var lib=new LibVLC("--quiet","--vout=dummy","--aout=dummy","--no-video-title-show");
             using var player=new MediaPlayer(lib);using var media=new Media(lib,video,FromType.FromPath);
             Check(player.Play(media),"LibVLC aceita mídia de teste");

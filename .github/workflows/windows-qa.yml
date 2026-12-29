@@ -39,6 +39,21 @@ jobs:
           if (!(Test-Path $report)) { throw "Relatório de teste ausente" }
           Get-Content $report
           if ($p.ExitCode -ne 0 -or !(Get-Content $report -Raw | ConvertFrom-Json).success) { throw "Falha na homologação" }
+      - name: Incluir marca TMDB oficial nos créditos
+        shell: pwsh
+        run: |
+          $logo = "https://www.themoviedb.org/assets/v4/logos/v2/blue_long_1-8ba2ac31f354005783fab473602c34c3f4fd207150182061e425d366e4f34596.svg"
+          try {
+            Invoke-WebRequest -Uri $logo -OutFile build/qa/tmdb-logo.svg -TimeoutSec 30 -ErrorAction Stop
+            if (!(Test-Path build/qa/tmdb-logo.svg) -or !(Select-String -Path build/qa/tmdb-logo.svg -Pattern '<svg' -SimpleMatch -Quiet)) { throw "Invalid official logo" }
+            $magick = Get-Command magick -ErrorAction SilentlyContinue
+            if ($magick) {
+              & $magick.Source -background none build/qa/tmdb-logo.svg -resize 320x100 build/windows/tmdb-credit.png
+              if ($LASTEXITCODE -ne 0) { throw "Could not render SVG" }
+            } else {
+              Write-Warning "ImageMagick unavailable; approved logo not embedded."
+            }
+          } catch { Write-Warning "Official brand could not be fetched/rendered; attribution text preserved." }
       - name: Empacotar somente aplicativo e dependências (sem catálogo)
         shell: pwsh
         run: |

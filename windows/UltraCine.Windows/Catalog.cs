@@ -91,6 +91,11 @@ internal sealed class Catalog
         cmd.Parameters.AddWithValue("$limit",pageSize);cmd.Parameters.AddWithValue("$offset",(long)page*pageSize);
         using var r=cmd.ExecuteReader();var list=new List<TitleRow>();while(r.Read())list.Add(ReadTitle(r));return list;
     }
+    public List<TitleRow> AllTitles()
+    {
+        using var c=Open();using var cmd=c.CreateCommand();cmd.CommandText="SELECT id,category,group_name,title,episode_count,season_count FROM titles ORDER BY id";
+        using var r=cmd.ExecuteReader();var rows=new List<TitleRow>();while(r.Read())rows.Add(ReadTitle(r));return rows;
+    }
     public TitleRow? Find(long id)
     {
         using var c=Open();using var cmd=c.CreateCommand();cmd.CommandText="SELECT id,category,group_name,title,episode_count,season_count FROM titles WHERE id=$id";cmd.Parameters.AddWithValue("$id",id);using var r=cmd.ExecuteReader();return r.Read()?ReadTitle(r):null;
