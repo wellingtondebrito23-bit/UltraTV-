@@ -10,7 +10,7 @@ permissions:
 jobs:
   windows:
     runs-on: windows-2025
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - name: Obter runtime portátil oficial Python para Windows x64
@@ -45,6 +45,25 @@ jobs:
         run: |
           & build/web/runtime/python.exe build/web/tests/test_web.py 2>&1 | Tee-Object -FilePath build/web/QA-testes.txt
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Navegador real - reprodução MP4, HLS, WebVTT e responsividade
+        shell: pwsh
+        run: |
+          $env:PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD = '1'
+          npm install --prefix build/vendor playwright@1.56.1 --ignore-scripts --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:NODE_PATH = (Resolve-Path build/vendor/node_modules).Path
+          $env:UC_PYTHON = (Resolve-Path build/web/runtime/python.exe).Path
+          $env:UC_REPORT = "$(Resolve-Path build)/browser-proof"
+          node build/web/tests/test_ui.cjs 2>&1 | Tee-Object -FilePath build/web/QA-browser.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item build/browser-proof/browser-tests.json build/web/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: UltraCine-Web-Browser-Evidencias
+          path: build/browser-proof/
+          if-no-files-found: warn
+          retention-days: 7
       - name: Conferir hashes do pacote genérico
         shell: pwsh
         run: |

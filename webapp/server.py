@@ -5,6 +5,7 @@ from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 ROOT=pathlib.Path(__file__).resolve().parent
 WEB=ROOT/'web'
+VERSION='1.1.0'
 CATS=('Filmes','Séries','Infantil','Animes','Doramas')
 MAX_DB=512*1024*1024
 Q=r'(?:DUB(?:LADO)?|LEG(?:ENDADO)?|L|DUAL|4K|FHD|UHD|HD|HDR|1080P|720P|2160P|PT[- ]?BR|WEB[- ]?DL|BLURAY|HEVC|X26[45]|H26[45])'
@@ -86,7 +87,7 @@ class TMDB:
         if delay>0:time.sleep(delay)
         self.next=time.monotonic()+.35
         if self.transport:return self.transport(path,token,image)
-        headers={'Accept':'image/*' if image else 'application/json','User-Agent':'UltraCineWeb/1.0'}
+        headers={'Accept':'image/*' if image else 'application/json','User-Agent':'UltraCineWeb/1.1'}
         if not image and token:headers['Authorization']='Bearer '+token
         try:
             with urllib.request.build_opener(NoRedirect()).open(urllib.request.Request(url,headers=headers),timeout=12) as r:
@@ -173,8 +174,12 @@ class TMDB:
         if row['category'] not in CATS or not q[0]:return {'status':'ineligible','notice':'Título não elegível.'}
         if not force and old and old.get('status') in ('unmatched','ambiguous') and time.time()-old.get('time',0)<86400:return old
         if not force and old.get('poster') and old.get('synopsis') and time.time()-old.get('time',0)<7*86400:return old
+        if not force and old.get('status')=='partial' and time.time()-old.get('time',0)<21600:return old
         with self.lock:
             try:
+                old=self.cached(tid) or old
+                age=time.time()-old.get('time',0)
+                if not force and ((old.get('status') in ('unmatched','ambiguous') and age<86400) or (old.get('status')=='partial' and age<21600) or (old.get('poster') and old.get('synopsis') and age<7*86400)):return old
                 if time.monotonic()<self.blocked or self.auth_failed:return old or {'status':'paused','notice':'TMDB pausado. Confira a conexão nas configurações.'}
                 selected=old.get('tmdb',0) if old.get('tmdb',0)>0 and old.get('status') in ('matched','partial') else 0
                 if not selected:
@@ -238,6 +243,7 @@ class Library:
             for k,v in (native.get('Recent',{}) or {}).items():
                 if isinstance(v,dict) and v.get('SourceId'):self.state['recent'][str(k)]={'source':v['SourceId'],'position':(v.get('Position',0) or 0)/1000,'duration':(v.get('Duration',0) or 0)/1000,'updated':v.get('Updated',0)}
             write_json(self.file,self.state)
+        self.state.setdefault('preferences',{'speed':1,'volume':1,'autoNext':False})
         self.tmdb=TMDB(self.data,self.native,desktop,fetch)
         with closing(self.connect()) as c:
             self.counts={r[0]:r[1] for r in c.execute('SELECT category,count(*) FROM titles GROUP BY category')}
@@ -252,11 +258,16 @@ class Library:
         with closing(self.connect()) as c:r=c.execute('SELECT * FROM titles WHERE id=?',(tid,)).fetchone()
         return self.title(r) if r else None
     def list(self,category,q,page):
-        where=[];args=[]
+        where=[];args=[];order='sort_key,id';order_args=[]
         if category in CATS:where.append('category=?');args.append(category)
         if category in ('Favoritos','Continuar assistindo'):
-            with self.lock:ids=list(self.state.get('favorites',[])) if category=='Favoritos' else list(self.state.get('recent',{}))
+            with self.lock:
+                if category=='Favoritos':ids=list(reversed(self.state.get('favorites',[])))
+                else:ids=sorted(self.state.get('recent',{}),key=lambda k:self.state['recent'][k].get('updated',0),reverse=True)
             ids=ids[:500]
+            # Keep newest watched/favorited items first, not alphabetical.
+            order='CASE id '+' '.join('WHEN ? THEN '+str(i) for i in range(len(ids)))+' ELSE 999 END,id'
+            order_args=list(ids)
             if not ids:return {'items':[],'total':0,'page':page}
             where.append('id IN ('+','.join('?' for _ in ids)+')');args+=ids
         if q:
@@ -270,7 +281,7 @@ class Library:
         clause=' WHERE '+' AND '.join(where) if where else ''
         with closing(self.connect()) as c:
             total=c.execute('SELECT count(*) FROM titles'+clause,args).fetchone()[0]
-            rows=[self.title(r) for r in c.execute('SELECT * FROM titles'+clause+' ORDER BY sort_key,id LIMIT 24 OFFSET ?',args+[page*24])]
+            rows=[self.title(r) for r in c.execute('SELECT * FROM titles'+clause+' ORDER BY '+order+' LIMIT 24 OFFSET ?',args+order_args+[page*24])]
         with self.lock:
             favorites=set(self.state.get('favorites',[]))
             for r in rows:r.update(meta=self.tmdb.cached(r['id']),favorite=r['id'] in favorites,recent=self.state.get('recent',{}).get(str(r['id'])))
@@ -286,6 +297,14 @@ class Library:
     def source(self,tid,sid):
         with closing(self.connect()) as c:r=c.execute('SELECT url FROM items WHERE title_id=? AND id=?',(tid,sid)).fetchone()
         return r[0] if r and safe_url(r[0]) else None
+    def preferences(self):
+        with self.lock:return dict(self.state.get('preferences',{}))
+    def set_preferences(self,data):
+        speed=data.get('speed');volume=data.get('volume');auto=data.get('autoNext')
+        if type(speed) not in (float,int) or speed not in (.75,1,1.25,1.5,2) or type(volume) not in (float,int) or not 0<=volume<=1 or type(auto) is not bool:raise ValueError('Preferências inválidas.')
+        with self.lock:
+            self.state['preferences']={'speed':speed,'volume':volume,'autoNext':auto};write_json(self.file,self.state)
+            return dict(self.state['preferences'])
     def change(self,action,data):
         tid=int(data.get('title',0))
         if not self.one(tid):raise ValueError('Título inválido.')
@@ -298,8 +317,9 @@ class Library:
                 sid=int(data.get('source',0));p=float(data.get('position',0));d=float(data.get('duration',0))
                 if not self.source(tid,sid) or not 0<=p<=d<=86400:raise ValueError('Progresso inválido.')
                 recent=self.state.setdefault('recent',{});key=str(tid)
-                if d-p<15:recent.pop(key,None)
-                elif p>=5:recent[key]={'source':sid,'position':p,'duration':d,'updated':int(time.time())}
+                if d-p<min(15,d*.06):
+                    if recent.get(key,{}).get('source')==sid:recent.pop(key,None)
+                elif p>=min(5,d*.15):recent[key]={'source':sid,'position':p,'duration':d,'updated':int(time.time())}
                 if len(recent)>500:
                     for k in sorted(recent,key=lambda k:recent[k]['updated'])[:-500]:recent.pop(k,None)
             elif action=='intro':
@@ -331,7 +351,9 @@ def prepare_db(archive,profile,desktop,use_desktop=True):
         c.execute('SELECT id,title_id,name,season,episode,url FROM items LIMIT 1')
     return p
 class Handler(BaseHTTPRequestHandler):
-    server_version='UltraCineWeb/1.0'
+    server_version='UltraCineWeb/1.1'
+    def setup(self):
+        super().setup();self.connection.settimeout(20)
     def log_message(self,*a):pass
     def send(self,status,data,mime='application/json',extra=None):
         if isinstance(data,(dict,list)):data=json.dumps(data,ensure_ascii=False,separators=(',',':')).encode()
@@ -352,6 +374,7 @@ class Handler(BaseHTTPRequestHandler):
             c=http.cookies.SimpleCookie();c.load(self.headers.get('Cookie',''));return 'ucsession' in c and hmac.compare_digest(c['ucsession'].value,self.server.cookie)
         except Exception:return False
     def body(self):
+        if self.headers.get('Transfer-Encoding') or self.headers.get_content_type()!='application/json':raise ValueError('Formato inválido.')
         n=int(self.headers.get('Content-Length','0'))
         if not 0<n<=8192:raise ValueError('Requisição inválida.')
         return json.loads(self.rfile.read(n))
@@ -367,7 +390,7 @@ class Handler(BaseHTTPRequestHandler):
         lib=self.server.library;args=urllib.parse.parse_qs(u.query)
         get=lambda key,default='':args.get(key,[default])[0]
         try:
-            if path=='/api/status':return self.send(200,{'counts':lib.counts,'total':sum(lib.counts.values()),'sources':lib.sources,'tmdb':lib.tmdb.configured(),'hls':(WEB/'assets/hls.min.js').is_file(),'desktopCatalog':lib.db.parent==lib.desktop,'version':'1.0 Web QA'})
+            if path=='/api/status':return self.send(200,{'counts':lib.counts,'total':sum(lib.counts.values()),'sources':lib.sources,'tmdb':lib.tmdb.configured(),'hls':(WEB/'assets/hls.min.js').is_file(),'desktopCatalog':lib.db.parent==lib.desktop,'version':VERSION,'preferences':lib.preferences()})
             if path=='/api/catalog':return self.send(200,lib.list(get('category','Início'),get('q')[:200],max(0,min(10000,int(get('page','0'))))))
             if path=='/api/title':
                 d=lib.detail(int(get('id','0')));return self.send(200,d) if d else self.send(404,{'error':'Título não encontrado.'})
@@ -395,6 +418,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.path=='/api/play':
                 url=lib.source(int(data.get('title',0)),int(data.get('source',0)))
                 return self.send(200,{'url':url}) if url else self.send(404,{'error':'Fonte inválida.'})
+            if self.path=='/api/preferences':return self.send(200,lib.set_preferences(data))
             if self.path=='/api/tmdb':
                 return self.send(200,{'valid':lib.tmdb.validate(data.get('token') if isinstance(data.get('token'),str) else None),'configured':lib.tmdb.configured()})
             if self.path in ('/api/favorite','/api/progress','/api/intro'):
@@ -405,11 +429,34 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:return self.send(400,{'error':'Não foi possível concluir. Confira os dados ou a conexão.'})
 def create_server(lib,port=0):
     s=ThreadingHTTPServer(('127.0.0.1',port),Handler);s.daemon_threads=True;s.library=lib;s.origin=f'http://127.0.0.1:{s.server_port}';s.key=secrets.token_urlsafe(32);s.cookie=secrets.token_urlsafe(32);return s
+class ProfileLock:
+    def __init__(self,profile):
+        self.path=profile/'web.lock';self.f=None
+    def __enter__(self):
+        self.path.parent.mkdir(parents=True,exist_ok=True)
+        self.f=self.path.open('a+b')
+        try:
+            self.f.seek(0,2)
+            if self.f.tell()==0:self.f.write(b'0');self.f.flush()
+            self.f.seek(0)
+            if os.name=='nt':
+                import msvcrt
+                msvcrt.locking(self.f.fileno(),msvcrt.LK_NBLCK,1)
+            else:
+                import fcntl
+                fcntl.flock(self.f.fileno(),fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except OSError:
+            self.f.close();self.f=None;raise RuntimeError('UltraCine Web já está aberto. Encerre a outra janela antes de iniciar novamente.') from None
+        return self
+    def __exit__(self,*args):
+        if self.f:self.f.close()
 def main():
     p=argparse.ArgumentParser();p.add_argument('--catalog',type=pathlib.Path,default=ROOT/'catalog.ucatalog');p.add_argument('--profile',type=pathlib.Path);p.add_argument('--desktop',type=pathlib.Path);p.add_argument('--port',type=int,default=0);p.add_argument('--no-browser',action='store_true');p.add_argument('--no-desktop',action='store_true');p.add_argument('--ready-file',type=pathlib.Path);a=p.parse_args()
     appdata=pathlib.Path(os.environ.get('LOCALAPPDATA',pathlib.Path.home()/'.local/share'))/'UltraCine'
     profile=a.profile or appdata/'Web';desktop=a.desktop or appdata/'Windows'
+    lock=ProfileLock(profile)
     try:
+        lock.__enter__()
         db=prepare_db(a.catalog,profile,desktop,not a.no_desktop);lib=Library(db,profile,desktop);server=create_server(lib,a.port)
         url=server.origin+'/#key='+server.key
         if a.ready_file:write_json(a.ready_file,{'origin':server.origin,'url':url})
@@ -417,8 +464,11 @@ def main():
         print('UltraCine Web pronto no navegador. Mantenha esta janela aberta. Ctrl+C encerra.',flush=True)
         server.serve_forever()
     except KeyboardInterrupt:pass
+    except RuntimeError as e:
+        print(str(e) if 'já está aberto' in str(e) else 'Não foi possível abrir UltraCine Web.',flush=True);return 1
     except Exception:print('Não foi possível abrir UltraCine Web. Confira o catálogo e os arquivos do pacote.',flush=True);return 1
     finally:
         if 'server' in locals():server.server_close()
+        lock.__exit__(None,None,None)
     return 0
 if __name__=='__main__':sys.exit(main())

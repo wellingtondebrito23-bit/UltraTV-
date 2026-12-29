@@ -80,6 +80,29 @@ class TestWeb(unittest.TestCase):
         self.desktop.mkdir(exist_ok=True);fake=b'synthetic_test_credential_no_real_key_1234'
         enc=server.dpapi(fake,True);self.assertNotIn(fake,enc);self.assertEqual(server.dpapi(enc),fake)
         (self.desktop/'tmdb.dpapi').write_bytes(enc);other=server.Library(self.lib.db,self.profile,self.desktop);self.assertEqual(other.tmdb.token,fake.decode());self.assertFalse((self.profile/'tmdb.dpapi').exists())
+    def test_preferences(self):
+        self.login();self.assertEqual(self.request('GET','/api/status')[1]['version'],server.VERSION)
+        p={'speed':1.5,'volume':.45,'autoNext':True}
+        self.assertEqual(self.request('POST','/api/preferences',p)[1],p)
+        self.assertEqual(self.request('POST','/api/preferences',{'speed':9,'volume':.2,'autoNext':True})[0],400)
+        self.assertEqual(self.request('POST','/api/preferences',{'speed':1,'volume':2,'autoNext':True})[0],400)
+        self.assertEqual(self.request('POST','/api/preferences',{'speed':1,'volume':.3,'autoNext':'true'})[0],400)
+        other=server.Library(self.lib.db,self.profile,self.desktop);self.assertEqual(other.preferences(),p)
+    def test_progress_and_order(self):
+        self.login()
+        self.request('POST','/api/favorite',{'title':1,'active':True})
+        self.request('POST','/api/favorite',{'title':2,'active':True})
+        self.assertEqual([r['id'] for r in self.request('GET','/api/catalog?category=Favoritos')[1]['items']],[2,1])
+        self.request('POST','/api/progress',{'title':2,'source':2,'position':4,'duration':10})
+        self.assertEqual(self.request('GET','/api/title?id=2')[1]['recent']['position'],4)
+        self.request('POST','/api/progress',{'title':2,'source':3,'position':5,'duration':10})
+        self.request('POST','/api/progress',{'title':2,'source':2,'position':10,'duration':10})
+        self.assertEqual(self.request('GET','/api/title?id=2')[1]['recent']['source'],3)
+    def test_profile_lock(self):
+        with server.ProfileLock(self.profile):
+            with self.assertRaises(RuntimeError):
+                with server.ProfileLock(self.profile):pass
+        with server.ProfileLock(self.profile):pass
     def test_no_leaks(self):
         self.login();self.assertEqual(self.request('GET','/server.py')[0],404)
         self.assertEqual(self.request('GET','/catalog.ucatalog')[0],404)
