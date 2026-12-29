@@ -1,0 +1,64 @@
+name: UltraCine Windows QA
+on:
+  push:
+    branches: [qa/windows-001]
+    paths:
+      - 'windows/**'
+      - '.github/workflows/windows-qa.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Compilar executável Windows x64
+        shell: pwsh
+        run: |
+          dotnet publish windows/UltraCine.Windows/UltraCine.Windows.csproj -c Release -r win-x64 --self-contained true -o "$PWD/build/windows"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (!(Test-Path build/windows/UltraCine.exe)) { throw "EXE ausente" }
+      - name: Gerar catálogo e vídeo estritamente sintéticos
+        shell: pwsh
+        run: |
+          python windows/tests/fixture.py build/qa
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ffmpeg -hide_banner -loglevel error -f lavfi -i "testsrc2=size=320x180:rate=25" -t 5 -c:v libx264 -pix_fmt yuv420p -an -y build/qa/test.mp4
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Testar catálogo, DPAPI, correspondência e reprodução LibVLC
+        shell: pwsh
+        run: |
+          $app = (Resolve-Path build/windows/UltraCine.exe).Path
+          $fixture = (Resolve-Path build/qa/catalog.ucatalog).Path
+          $video = (Resolve-Path build/qa/test.mp4).Path
+          $report = "$PWD/build/qa/result.json"
+          $p = Start-Process -FilePath $app -ArgumentList @('--self-test', ('"' + $fixture + '"'), ('"' + $video + '"'), ('"' + $report + '"')) -Wait -PassThru
+          if (!(Test-Path $report)) { throw "Relatório de teste ausente" }
+          Get-Content $report
+          if ($p.ExitCode -ne 0 -or !(Get-Content $report -Raw | ConvertFrom-Json).success) { throw "Falha na homologação" }
+      - name: Empacotar somente aplicativo e dependências (sem catálogo)
+        shell: pwsh
+        run: |
+          Copy-Item windows/README.md build/windows/LEIA-ME.md
+          Copy-Item windows/THIRD-PARTY.md build/windows/THIRD-PARTY.md
+          if (Test-Path build/windows/catalog.ucatalog) { throw "Catálogo não permitido no artefato público" }
+          Get-ChildItem -Path build/windows -Recurse -File | ForEach-Object { '{0}  {1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash, $_.FullName.Substring((Resolve-Path build/windows).Path.Length+1) } | Set-Content -Encoding utf8 build/qa/files-sha256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: UltraCine-Windows-x64-QA
+          path: build/windows/
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: UltraCine-Windows-Test-Report
+          path: |
+            build/qa/result.json
+            build/qa/files-sha256.txt
+          if-no-files-found: warn
+          retention-days: 7
